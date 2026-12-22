@@ -4,6 +4,15 @@ form footer {
   margin: 0;
 }
 
+/*
+ * Show/Hide buttons for collapsible sections: Bootstrap keeps the collapsed class on the button
+ * while its section is hidden, so the label follows it.
+ */
+.btn.collapsed .expanded-label,
+.btn:not(.collapsed) .collapsed-label {
+  display: none;
+}
+
 label {
   font-weight: 700;
   font-size: 0.8rem;
@@ -71,4 +80,81 @@ label.derived {
 
 .bi {
   vertical-align: -0.125em;
+}
+
+/*
+ * The cost form's grids: rows of fields, then the categories, in the same columns, two to a row
+ * (sm, md) or three (lg and up). Once the columns sit side by side they are spaced wider, with no
+ * padding on the outer edges, so the first column lines up with the form's padding and the rules
+ * stop at it. The category grid has light rules above and below it, and between its cells: on the
+ * cells after the first row and after the first column. Each cell's last field or switch has a
+ * bottom margin, so only the space below a rule needs adding. In the last row an empty block after
+ * the cell's content cancels that margin (the two collapse to nothing), and the grid's bottom
+ * padding stands in for it, so the rules between cells stop short of the bottom rule just as they
+ * do of the top one. Stacked, there are no rules.
+ */
+@media (min-width: 576px) {
+  .form-grid {
+    --bs-gutter-x: 2.5rem;
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .category-grid {
+    border-top: var(--bs-border-width) solid var(--bs-border-color);
+    border-bottom: var(--bs-border-width) solid var(--bs-border-color);
+    padding-top: 1rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1rem;
+  }
+}
+
+@media (min-width: 576px) and (max-width: 991.98px) {
+  .form-grid > .col:nth-child(2n + 1) {
+    padding-left: 0;
+  }
+
+  .form-grid > .col:nth-child(2n) {
+    padding-right: 0;
+  }
+
+  .category-grid > .col:nth-child(n + 3) {
+    border-top: var(--bs-border-width) solid var(--bs-border-color);
+    padding-top: 1rem;
+  }
+
+  .category-grid > .col:nth-child(2n) {
+    border-left: var(--bs-border-width) solid var(--bs-border-color);
+  }
+
+  .category-grid > .col:nth-child(n + 5)::after {
+    content: "";
+    display: block;
+    margin-top: -1rem;
+  }
+}
+
+@media (min-width: 992px) {
+  .form-grid > .col:nth-child(3n + 1) {
+    padding-left: 0;
+  }
+
+  .form-grid > .col:nth-child(3n) {
+    padding-right: 0;
+  }
+
+  .category-grid > .col:nth-child(n + 4) {
+    border-top: var(--bs-border-width) solid var(--bs-border-color);
+    padding-top: 1rem;
+  }
+
+  .category-grid > .col:not(:nth-child(3n + 1)) {
+    border-left: var(--bs-border-width) solid var(--bs-border-color);
+  }
+
+  .category-grid > .col:nth-child(n + 4)::after {
+    content: "";
+    display: block;
+    margin-top: -1rem;
+  }
 }
