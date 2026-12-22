@@ -79,6 +79,18 @@ var samplerApp = function (options) {
    */
   var includeC2C = false;
 
+  /**
+   * A Map of data size unit -> SI (power of ten) byte multiplier exponent.
+   *
+   * @type Map
+   */
+  const dataSizeUnitExponents = new Map([
+    ["B", 0],
+    ["KB", 3],
+    ["MB", 6],
+    ["GB", 9],
+  ]);
+
   const numFormat = new Intl.NumberFormat("en-NZ");
   const costFormat = new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" });
   var recalcTimer;
@@ -96,6 +108,32 @@ var samplerApp = function (options) {
       return val;
     }
     return Number(form[key].value || form[key].placeholder);
+  }
+
+  /**
+   * Multiply a number by a power of ten, without binary floating point noise.
+   *
+   * @param {Number} val the number to shift
+   * @param {Number} exp the power of ten to multiply by
+   * @returns {Number} the shifted number
+   */
+  function shiftDecimal(val, exp) {
+    if (!val || !Number.isFinite(val)) {
+      return val;
+    }
+    const [mantissa, valExp] = val.toExponential().split("e");
+    return Number(`${mantissa}e${Number(valExp) + exp}`);
+  }
+
+  /**
+   * Get a configuration form data size field, in bytes.
+   *
+   * @param {String} key the form element key
+   * @returns {Number} the field value, converted from its selected unit to whole bytes
+   */
+  function configurationBytes(key) {
+    const exp = dataSizeUnitExponents.get(form[key].dataset.unit) || 0;
+    return Math.round(shiftDecimal(configurationNumber(key), exp));
   }
 
   /**
@@ -148,15 +186,15 @@ var samplerApp = function (options) {
     const instructionsIssuedPerNodePerMonthCount = configurationNumber(
       "instructionsIssuedPerNodePerMonthCount",
     );
-    const userApiDataPerMonthCount = configurationNumber("userApiData");
-    const fluxInPerMonthCount = configurationNumber("fluxDataIn");
-    const fluxOutPerMonthCount = configurationNumber("fluxDataOut");
+    const userApiDataPerMonthCount = configurationBytes("userApiData");
+    const fluxInPerMonthCount = configurationBytes("fluxDataIn");
+    const fluxOutPerMonthCount = configurationBytes("fluxDataOut");
     const ocppChargersPerMonthCount = configurationNumber("ocppChargerCount");
     const oscpCapacityGroupsPerMonthCount = configurationNumber("oscpCapacityGroupCount");
     const oscpCapacityPerMonthCount = configurationNumber("oscpCapacity");
     const dnp3DataPointsPerMonthCount = configurationNumber("dnp3DataPointCount");
     const oauthCredsPerMonthCount = configurationNumber("oauthCredentialCount");
-    const c2cDataPerMonthCount = configurationNumber("c2cData");
+    const c2cDataPerMonthCount = configurationBytes("c2cData");
 
     const datumPerHourCount = configurationNumber(
       "datumPerHourCount",
@@ -489,6 +527,66 @@ var samplerApp = function (options) {
     return false;
   }
 
+  /**
+   * Add a data size unit drop-down menu after each `input.data-size` form field.
+   *
+   * Each field's `data-unit` attribute holds its selected unit, from the
+   * `dataSizeUnitExponents` keys.
+   */
+  function setupDataSizeFields() {
+    $(form)
+      .find("input.data-size")
+      .each(function () {
+        const unit = this.dataset.unit;
+        const toggle = $(
+          '<button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">',
+        ).text(unit);
+        const menu = $('<ul class="dropdown-menu dropdown-menu-end">');
+        for (let u of dataSizeUnitExponents.keys()) {
+          const item = $('<button class="dropdown-item" type="button">')
+            .attr("data-unit", u)
+            .text(u);
+          if (u === unit) {
+            item.addClass("active").attr("aria-current", "true");
+          }
+          menu.append($("<li>").append(item));
+        }
+        this.step = unit === "B" ? "1" : "any";
+        $(this).after(toggle, menu);
+      });
+  }
+
+  /**
+   * Handle a data size unit menu selection, converting the field value to the selected unit.
+   */
+  function changeDataSizeUnit() {
+    const item = $(this);
+    const group = item.closest(".input-group");
+    const field = group.find("input.data-size").get(0);
+    const unit = this.dataset.unit;
+    const prevUnit = field.dataset.unit;
+    if (unit === prevUnit) {
+      return;
+    }
+    if (field.value !== "") {
+      let val = shiftDecimal(
+        Number(field.value),
+        dataSizeUnitExponents.get(prevUnit) - dataSizeUnitExponents.get(unit),
+      );
+      if (unit === "B") {
+        // bytes are whole numbers only
+        val = Math.round(val);
+      }
+      field.value = val;
+    }
+    field.dataset.unit = unit;
+    field.step = unit === "B" ? "1" : "any";
+    group.find(".dropdown-toggle").text(unit);
+    group.find(".dropdown-item").removeClass("active").removeAttr("aria-current");
+    item.addClass("active").attr("aria-current", "true");
+    recalc();
+  }
+
   function toggleTierRateGroup(key, show) {
     var src, dest;
     if (show) {
@@ -546,6 +644,9 @@ var samplerApp = function (options) {
     $("#toggle-inc-oauth").on("change", toggleShowOauth);
     $("#toggle-inc-c2c").on("change", toggleShowC2C);
     $("#toggle-years-only").on("change", toggleShowAllMonths);
+
+    setupDataSizeFields();
+    $(form).on("click", ".dropdown-item[data-unit]", changeDataSizeUnit);
 
     setupSubscriptionRatesTable($("#tier-rates"), $("#tier-rates-hidden"));
     recalc();
