@@ -163,6 +163,62 @@ var samplerApp = function (options) {
    */
   var apiWizSavedValues;
 
+  /**
+   * Estimated SolarFlux message sizes, in bytes, from the CBOR that nodes and SolarNetwork publish.
+   *
+   * A datum has its creation date, source ID, and encoding version, plus each property name and
+   * value. An event has its ID, tags, message, and data.
+   *
+   * @type Object
+   */
+  const fluxMessageSizes = Object.freeze({ datum: 40, property: 15, event: 350 });
+
+  /**
+   * The datum SolarNetwork publishes to SolarFlux for each OCPP charger, as measured on
+   * SolarNetwork: datum / charger / hour and properties / datum.
+   *
+   * @type Object
+   */
+  const fluxOcppChargerDatum = Object.freeze({ perHour: 22.55, properties: 10.6 });
+
+  /**
+   * The SolarFlux Data In wizard form.
+   *
+   * @type HTMLFormElement
+   */
+  var fluxInWizForm;
+
+  /**
+   * The SolarFlux Data In wizard field values when it was shown, to restore if closed without
+   * applying.
+   *
+   * @type Object
+   */
+  var fluxInWizSavedValues;
+
+  /**
+   * The SolarFlux Data Out wizard form.
+   *
+   * @type HTMLFormElement
+   */
+  var fluxOutWizForm;
+
+  /**
+   * The SolarFlux Data Out wizard field values when it was shown, to restore if closed without
+   * applying.
+   *
+   * @type Object
+   */
+  var fluxOutWizSavedValues;
+
+  /**
+   * The datum published to SolarFlux that the SolarFlux Data Out wizard's apps can subscribe to,
+   * from `fluxDatumPublished()` when the wizard was shown.
+   *
+   * @type Object
+   */
+  var fluxOutWizPublished;
+
   const numFormat = new Intl.NumberFormat("en-NZ");
   const decimalFormat = new Intl.NumberFormat("en-NZ", { maximumFractionDigits: 2 });
   const costFormat = new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" });
@@ -888,6 +944,89 @@ var samplerApp = function (options) {
   }
 
   /**
+   * Validate a wizard form's number fields, marking the invalid ones.
+   *
+   * Disabled fields, such as those in a disabled fieldset, are not validated.
+   *
+   * @param {HTMLFormElement} wizForm the wizard form
+   * @returns {boolean} `true` if all the enabled number fields are valid
+   */
+  function validateWizardFields(wizForm) {
+    var valid = true;
+    $(wizForm)
+      .find("input[type=number]")
+      .each(function () {
+        const field = $(this);
+        const fieldValid = field.is(":disabled") || (this.value !== "" && this.validity.valid);
+        field.toggleClass("is-invalid", !fieldValid);
+        valid = valid && fieldValid;
+      });
+    return valid;
+  }
+
+  /**
+   * Describe which of a wizard form's tabs have invalid fields, as one may not be shown.
+   *
+   * @param {HTMLFormElement} wizForm the wizard form
+   * @returns {String} the description, or an empty string if no tab has an invalid field
+   */
+  function invalidWizardTabsText(wizForm) {
+    const tabs = $(wizForm)
+      .find(".tab-pane")
+      .filter(function () {
+        return $(this).find(".is-invalid").length > 0;
+      })
+      .map(function () {
+        return $(`[data-bs-target="#${this.id}"]`).text().trim();
+      })
+      .get();
+    return tabs.length > 0
+      ? `Correct the highlighted fields on the ${tabs.join(" and ")} tab${tabs.length > 1 ? "s" : ""}.`
+      : "";
+  }
+
+  /**
+   * Set a configuration form data size field, in the largest data size unit that keeps its value
+   * at least 1.
+   *
+   * @param {HTMLInputElement} field the field
+   * @param {Number} bytes the data size, in bytes
+   */
+  function setDataSizeField(field, bytes) {
+    const size = dataSize(bytes);
+    field.value = size.value;
+    field.step = size.unit === "B" ? "1" : "any";
+    selectUnit(field, size.unit);
+  }
+
+  /**
+   * Get the suggested events / day, from a base amount plus an amount for each configured OCPP
+   * charger.
+   *
+   * @returns {Number} the suggested events / day
+   */
+  function suggestedEventsPerDay() {
+    const chargerCount = includeOcpp ? Math.max(0, configurationNumber("ocppChargerCount")) : 0;
+    return apiWizEventsPerDay.base + chargerCount * apiWizEventsPerDay.ocppCharger;
+  }
+
+  /**
+   * Set an events / day field to the suggested events / day, unless it has been changed from a
+   * previous suggestion.
+   *
+   * @param {HTMLInputElement} field the field
+   * @returns {Number} the suggested events / day
+   */
+  function followSuggestedEventsPerDay(field) {
+    const eventCount = suggestedEventsPerDay();
+    if (field.value === "" || field.value === field.dataset.suggested) {
+      field.value = eventCount;
+    }
+    field.dataset.suggested = String(eventCount);
+    return eventCount;
+  }
+
+  /**
    * Set up the User API Data wizard modal.
    */
   function setupApiDataWizard() {
@@ -1013,13 +1152,7 @@ var samplerApp = function (options) {
     wiz.find(".api-wiz-source-max").text(numFormat.format(sourceCount));
     wiz.find(".api-wiz-source-max-text").text(countText(sourceCount, "source", "sources"));
 
-    const chargerCount = includeOcpp ? Math.max(0, configurationNumber("ocppChargerCount")) : 0;
-    const eventCount = apiWizEventsPerDay.base + chargerCount * apiWizEventsPerDay.ocppCharger;
-    const eventField = f.apiWizEventCount;
-    if (eventField.value === "" || eventField.value === eventField.dataset.suggested) {
-      eventField.value = eventCount;
-    }
-    eventField.dataset.suggested = String(eventCount);
+    const eventCount = followSuggestedEventsPerDay(f.apiWizEventCount);
     wiz.find(".api-wiz-event-default").text(numFormat.format(eventCount));
 
     apiWizSavedValues = apiDataWizardValues();
@@ -1038,15 +1171,7 @@ var samplerApp = function (options) {
    *                             field is invalid
    */
   function apiDataWizardResult() {
-    var valid = true;
-    $(apiWizForm)
-      .find("input[type=number]")
-      .each(function () {
-        const fieldValid = this.disabled || (this.value !== "" && this.validity.valid);
-        $(this).toggleClass("is-invalid", !fieldValid);
-        valid = valid && fieldValid;
-      });
-    if (!valid) {
+    if (!validateWizardFields(apiWizForm)) {
       return undefined;
     }
     const f = apiWizForm;
@@ -1100,21 +1225,7 @@ var samplerApp = function (options) {
     if (!result) {
       f.apiWizRequestSize.value = "";
       f.apiWizResult.value = "";
-      // name the tabs with invalid fields, as one may not be shown
-      const tabs = $(f)
-        .find(".tab-pane")
-        .filter(function () {
-          return $(this).find(".is-invalid").length > 0;
-        })
-        .map(function () {
-          return $(`[data-bs-target="#${this.id}"]`).text().trim();
-        })
-        .get();
-      totalText.text(
-        tabs.length > 0
-          ? `Correct the highlighted fields on the ${tabs.join(" and ")} tab${tabs.length > 1 ? "s" : ""}.`
-          : "",
-      );
+      totalText.text(invalidWizardTabsText(f));
       return;
     }
     f.apiWizRequestSize.value = dataSizeText(result.requestSize);
@@ -1137,6 +1248,8 @@ var samplerApp = function (options) {
    * Apply the User API Data wizard result to the configuration form, in the largest data size
    * unit that keeps its value at least 1.
    *
+   * Its events / day are shared with the SolarFlux Data Out wizard, so the two agree.
+   *
    * @returns {boolean} `true` if the result was applied, `false` if a wizard field is invalid
    */
   function applyApiDataWizard() {
@@ -1144,11 +1257,452 @@ var samplerApp = function (options) {
     if (!result) {
       return false;
     }
-    const size = dataSize(result.total);
-    const field = form.userApiData;
-    field.value = size.value;
-    field.step = size.unit === "B" ? "1" : "any";
-    selectUnit(field, size.unit);
+    setDataSizeField(form.userApiData, result.total);
+    if (apiWizForm.apiWizEvents.checked) {
+      fluxOutWizForm.fluxOutWizEventCount.value = apiWizForm.apiWizEventCount.value;
+    }
+    recalc();
+    return true;
+  }
+
+  /**
+   * Estimate the size of a datum published to SolarFlux.
+   *
+   * @param {Number} propertyCount the properties in the datum
+   * @returns {Number} the estimated size, in bytes
+   */
+  function fluxDatumSize(propertyCount) {
+    return fluxMessageSizes.datum + propertyCount * fluxMessageSizes.property;
+  }
+
+  /**
+   * Set up the SolarFlux Data In wizard modal.
+   */
+  function setupFluxInWizard() {
+    fluxInWizForm = document.getElementById("flux-in-wizard-form");
+    const modal = document.getElementById("flux-in-wizard");
+    const wiz = $(fluxInWizForm);
+    wiz.find(".flux-wiz-size-datum").text(dataSizeText(fluxMessageSizes.datum));
+    wiz.find(".flux-wiz-size-property").text(dataSizeText(fluxMessageSizes.property));
+    wiz.on("input", "input[type=number]", updateFluxInWizard);
+    wiz.on("submit", function (event) {
+      event.preventDefault();
+      if (applyFluxInWizard()) {
+        fluxInWizSavedValues = undefined;
+        Modal.getOrCreateInstance(modal).hide();
+      }
+    });
+    modal.addEventListener("show.bs.modal", showFluxInWizard);
+    modal.addEventListener("shown.bs.modal", function () {
+      fluxInWizForm.fluxInWizNodeCount.select();
+    });
+    modal.addEventListener("hidden.bs.modal", function () {
+      // discard changes when closed without applying them
+      if (fluxInWizSavedValues) {
+        restoreFluxInWizard(fluxInWizSavedValues);
+        fluxInWizSavedValues = undefined;
+      }
+    });
+  }
+
+  /**
+   * Restore the SolarFlux Data In wizard fields.
+   *
+   * @param {Object} values the field values, from `fluxInWizardValues()`
+   */
+  function restoreFluxInWizard(values) {
+    const f = fluxInWizForm;
+    f.fluxInWizNodeCount.value = values.nodes;
+    f.fluxInWizSourceCount.value = values.sources;
+    f.fluxInWizDatumCount.value = values.datum;
+    f.fluxInWizPropCount.value = values.props;
+    updateFluxInWizard();
+  }
+
+  /**
+   * Get the SolarFlux Data In wizard field values.
+   *
+   * @returns {Object} the field values, with `nodes`, `sources`, `datum`, and `props` properties
+   */
+  function fluxInWizardValues() {
+    const f = fluxInWizForm;
+    return {
+      nodes: f.fluxInWizNodeCount.value,
+      sources: f.fluxInWizSourceCount.value,
+      datum: f.fluxInWizDatumCount.value,
+      props: f.fluxInWizPropCount.value,
+    };
+  }
+
+  /**
+   * Make the SolarFlux Data In wizard fields follow the configuration form.
+   *
+   * The nodes and the sources / node default to the configured ones, and keep following them
+   * unless smaller counts are chosen. The datum / source / hour and the properties / datum keep
+   * following the configured ones until changed.
+   */
+  function followFluxInWizard() {
+    const f = fluxInWizForm;
+    const wiz = $(f);
+
+    const nodeCount = Math.max(0, Math.floor(configurationNumber("nodeCount")));
+    const nodeField = f.fluxInWizNodeCount;
+    if (
+      nodeField.value === "" ||
+      nodeField.value === nodeField.max ||
+      Number(nodeField.value) > nodeCount
+    ) {
+      nodeField.value = nodeCount;
+    }
+    nodeField.max = nodeCount;
+    wiz.find(".flux-in-wiz-node-max").text(numFormat.format(nodeCount));
+    wiz.find(".flux-in-wiz-node-max-text").text(countText(nodeCount, "node", "nodes"));
+
+    const sourceCount = Math.max(0, configurationNumber("sourcesPerNodeCount"));
+    const sourceField = f.fluxInWizSourceCount;
+    if (
+      sourceField.value === "" ||
+      sourceField.value === sourceField.max ||
+      Number(sourceField.value) > sourceCount
+    ) {
+      sourceField.value = sourceCount;
+    }
+    sourceField.max = sourceCount;
+    wiz.find(".flux-in-wiz-source-max").text(decimalFormat.format(sourceCount));
+    wiz.find(".flux-in-wiz-source-max-text").text(countText(sourceCount, "source", "sources"));
+
+    for (let [fieldName, key, cls] of [
+      ["fluxInWizDatumCount", "datumPerSourcePerHourCount", ".flux-in-wiz-datum-default"],
+      ["fluxInWizPropCount", "propertiesPerDatumCount", ".flux-in-wiz-prop-default"],
+    ]) {
+      const field = f[fieldName];
+      const suggested = String(Math.max(0, configurationNumber(key)));
+      if (field.value === "" || field.value === field.dataset.suggested) {
+        field.value = suggested;
+      }
+      field.dataset.suggested = suggested;
+      wiz.find(cls).text(decimalFormat.format(Number(suggested)));
+    }
+  }
+
+  /**
+   * Prepare the SolarFlux Data In wizard to be shown, following the configuration form.
+   */
+  function showFluxInWizard() {
+    followFluxInWizard();
+    fluxInWizSavedValues = fluxInWizardValues();
+    updateFluxInWizard();
+  }
+
+  /**
+   * Calculate the SolarFlux Data In wizard result.
+   *
+   * @returns {Object|undefined} the result, with `datumCount`, `datumSize`, and `total`
+   *                             properties, or `undefined` if a wizard field is invalid
+   */
+  function fluxInWizardResult() {
+    if (!validateWizardFields(fluxInWizForm)) {
+      return undefined;
+    }
+    const f = fluxInWizForm;
+    const datumCount =
+      Number(f.fluxInWizNodeCount.value) *
+      Number(f.fluxInWizSourceCount.value) *
+      Number(f.fluxInWizDatumCount.value) *
+      periodsPerMonth.get("Hour");
+    const datumSize = fluxDatumSize(Number(f.fluxInWizPropCount.value));
+    return { datumCount, datumSize, total: datumCount * datumSize };
+  }
+
+  /**
+   * Update the SolarFlux Data In wizard result fields.
+   */
+  function updateFluxInWizard() {
+    const result = fluxInWizardResult();
+    const f = fluxInWizForm;
+    $(f).find("button[type=submit]").prop("disabled", !result);
+    const totalText = $("#fluxInWizTotal");
+    if (!result) {
+      f.fluxInWizDatumSize.value = "";
+      f.fluxInWizResult.value = "";
+      totalText.text("");
+      return;
+    }
+    f.fluxInWizDatumSize.value = dataSizeText(result.datumSize);
+    f.fluxInWizResult.value = dataSizeText(result.total);
+    totalText.text(
+      `That is ${countText(Math.round(result.datumCount), "datum", "datum")} / month.`,
+    );
+  }
+
+  /**
+   * Apply the SolarFlux Data In wizard result to the configuration form, in the largest data size
+   * unit that keeps its value at least 1.
+   *
+   * @returns {boolean} `true` if the result was applied, `false` if a wizard field is invalid
+   */
+  function applyFluxInWizard() {
+    const result = fluxInWizardResult();
+    if (!result) {
+      return false;
+    }
+    setDataSizeField(form.fluxDataIn, result.total);
+    recalc();
+    return true;
+  }
+
+  /**
+   * Estimate the datum published to SolarFlux, that apps can subscribe to.
+   *
+   * The datum nodes publish come from the configured SolarFlux Data In, counted at the size of
+   * the SolarFlux Data In wizard's datum. When OCPP is shown, the datum SolarNetwork publishes for
+   * the configured OCPP chargers are added.
+   *
+   * @returns {Object} the datum, with `nodeCount`, `nodeBytes`, `nodeDatumSize`, `chargerCount`,
+   *                   `ocppCount`, `ocppBytes`, `count`, and `bytes` properties
+   */
+  function fluxDatumPublished() {
+    followFluxInWizard();
+    const propField = fluxInWizForm.fluxInWizPropCount;
+    const props =
+      propField.value !== "" && propField.validity.valid
+        ? Number(propField.value)
+        : Math.max(0, configurationNumber("propertiesPerDatumCount"));
+    const nodeDatumSize = fluxDatumSize(props);
+    const nodeBytes = configurationBytes("fluxDataIn");
+    const nodeCount = nodeDatumSize > 0 ? nodeBytes / nodeDatumSize : 0;
+    const chargerCount = includeOcpp ? Math.max(0, configurationNumber("ocppChargerCount")) : 0;
+    const ocppCount = chargerCount * fluxOcppChargerDatum.perHour * periodsPerMonth.get("Hour");
+    const ocppBytes = ocppCount * fluxDatumSize(fluxOcppChargerDatum.properties);
+    return {
+      nodeCount,
+      nodeBytes,
+      nodeDatumSize,
+      chargerCount,
+      ocppCount,
+      ocppBytes,
+      count: nodeCount + ocppCount,
+      bytes: nodeBytes + ocppBytes,
+    };
+  }
+
+  /**
+   * Set up the SolarFlux Data Out wizard modal.
+   */
+  function setupFluxOutWizard() {
+    fluxOutWizForm = document.getElementById("flux-out-wizard-form");
+    const modal = document.getElementById("flux-out-wizard");
+    const wiz = $(fluxOutWizForm);
+    wiz.find(".flux-wiz-size-event").text(dataSizeText(fluxMessageSizes.event));
+    wiz.find(".flux-out-wiz-event-base").text(numFormat.format(apiWizEventsPerDay.base));
+    wiz.find(".flux-out-wiz-event-ocpp").text(numFormat.format(apiWizEventsPerDay.ocppCharger));
+    wiz.on("input", "input[type=number]", updateFluxOutWizard);
+    for (let [switchName, fieldsetId] of [
+      ["fluxOutWizDatum", "fluxOutWizDatumFields"],
+      ["fluxOutWizEvents", "fluxOutWizEventFields"],
+    ]) {
+      fluxOutWizForm[switchName].addEventListener("change", function () {
+        document.getElementById(fieldsetId).disabled = !this.checked;
+        updateFluxOutWizard();
+      });
+    }
+    wiz.on("submit", function (event) {
+      event.preventDefault();
+      if (applyFluxOutWizard()) {
+        fluxOutWizSavedValues = undefined;
+        Modal.getOrCreateInstance(modal).hide();
+      }
+    });
+    modal.addEventListener("show.bs.modal", showFluxOutWizard);
+    modal.addEventListener("shown.bs.modal", function () {
+      const field = fluxOutWizForm.fluxOutWizDatum.checked
+        ? fluxOutWizForm.fluxOutWizDatumAppCount
+        : fluxOutWizForm.fluxOutWizDatum;
+      field.focus();
+      if (field.select) {
+        field.select();
+      }
+    });
+    modal.addEventListener("hidden.bs.modal", function () {
+      // discard changes when closed without applying them
+      if (fluxOutWizSavedValues) {
+        restoreFluxOutWizard(fluxOutWizSavedValues);
+        fluxOutWizSavedValues = undefined;
+      }
+    });
+  }
+
+  /**
+   * Restore the SolarFlux Data Out wizard fields.
+   *
+   * @param {Object} values the field values, from `fluxOutWizardValues()`
+   */
+  function restoreFluxOutWizard(values) {
+    const f = fluxOutWizForm;
+    f.fluxOutWizDatum.checked = values.datum;
+    document.getElementById("fluxOutWizDatumFields").disabled = !values.datum;
+    f.fluxOutWizDatumAppCount.value = values.datumApps;
+    f.fluxOutWizDatumShare.value = values.datumShare;
+    f.fluxOutWizEvents.checked = values.events;
+    document.getElementById("fluxOutWizEventFields").disabled = !values.events;
+    f.fluxOutWizEventAppCount.value = values.eventApps;
+    f.fluxOutWizEventCount.value = values.eventCount;
+    f.fluxOutWizEventShare.value = values.eventShare;
+    updateFluxOutWizard();
+  }
+
+  /**
+   * Get the SolarFlux Data Out wizard field values.
+   *
+   * @returns {Object} the field values
+   */
+  function fluxOutWizardValues() {
+    const f = fluxOutWizForm;
+    return {
+      datum: f.fluxOutWizDatum.checked,
+      datumApps: f.fluxOutWizDatumAppCount.value,
+      datumShare: f.fluxOutWizDatumShare.value,
+      events: f.fluxOutWizEvents.checked,
+      eventApps: f.fluxOutWizEventAppCount.value,
+      eventCount: f.fluxOutWizEventCount.value,
+      eventShare: f.fluxOutWizEventShare.value,
+    };
+  }
+
+  /**
+   * Prepare the SolarFlux Data Out wizard to be shown, following the configuration form.
+   *
+   * The wizard opens on its Datum tab. The datum published follow the configured SolarFlux Data
+   * In and OCPP chargers. The events / day keep following the suggested count until changed.
+   */
+  function showFluxOutWizard() {
+    const f = fluxOutWizForm;
+    const wiz = $(f);
+    Tab.getOrCreateInstance(document.getElementById("flux-out-wiz-datum-tab")).show();
+
+    const published = fluxDatumPublished();
+    fluxOutWizPublished = published;
+    f.fluxOutWizDatumAvailable.value =
+      `${countText(Math.round(published.count), "datum", "datum")} / month` +
+      (published.bytes > 0 ? ` (${dataSizeText(published.bytes)})` : "");
+    const parts = [];
+    if (published.nodeBytes > 0) {
+      parts.push(
+        `From the SolarFlux Data In in the cost explorer form, at about ` +
+          `${dataSizeText(published.nodeDatumSize)} per datum`,
+      );
+    }
+    if (published.chargerCount > 0) {
+      const chargers = countText(published.chargerCount, "OCPP charger", "OCPP chargers");
+      parts.push(
+        `${countText(Math.round(published.ocppCount), "datum", "datum")} ` +
+          `(${dataSizeText(published.ocppBytes)}) for the ${chargers} in the cost explorer ` +
+          `form, at about ${decimalFormat.format(fluxOcppChargerDatum.perHour)} datum / charger / hour`,
+      );
+    }
+    var help = parts.length > 0 ? `${parts.join(", plus ")}.` : "";
+    if (published.nodeBytes <= 0) {
+      help +=
+        `${help ? " " : ""}The datum from nodes come from the SolarFlux Data In in the cost ` +
+        `explorer form, so set it first, for example with its wizard.`;
+    }
+    $("#fluxOutWizDatumAvailableHelp").text(help);
+
+    const eventCount = followSuggestedEventsPerDay(f.fluxOutWizEventCount);
+    wiz.find(".flux-out-wiz-event-default").text(numFormat.format(eventCount));
+
+    fluxOutWizSavedValues = fluxOutWizardValues();
+    updateFluxOutWizard();
+  }
+
+  /**
+   * Calculate the SolarFlux Data Out wizard result.
+   *
+   * Each subscribing app receives its own copy of every datum and event it subscribes to.
+   *
+   * @returns {Object|undefined} the result, with `parts` (each with `noun`, `appCount`,
+   *                             `countPerApp`, and `bytesPerApp` properties) and `total`
+   *                             properties, or `undefined` if a wizard field is invalid
+   */
+  function fluxOutWizardResult() {
+    if (!validateWizardFields(fluxOutWizForm)) {
+      return undefined;
+    }
+    const f = fluxOutWizForm;
+    const published = fluxOutWizPublished || fluxDatumPublished();
+    const parts = [];
+    if (f.fluxOutWizDatum.checked) {
+      const share = Number(f.fluxOutWizDatumShare.value) / 100;
+      parts.push({
+        noun: ["datum", "datum"],
+        appCount: Number(f.fluxOutWizDatumAppCount.value),
+        countPerApp: published.count * share,
+        bytesPerApp: published.bytes * share,
+      });
+    }
+    if (f.fluxOutWizEvents.checked) {
+      const share = Number(f.fluxOutWizEventShare.value) / 100;
+      const countPerApp = Number(f.fluxOutWizEventCount.value) * periodsPerMonth.get("Day") * share;
+      parts.push({
+        noun: ["event", "events"],
+        appCount: Number(f.fluxOutWizEventAppCount.value),
+        countPerApp,
+        bytesPerApp: countPerApp * fluxMessageSizes.event,
+      });
+    }
+    const total = parts.reduce((sum, part) => sum + part.appCount * part.bytesPerApp, 0);
+    return { parts, total };
+  }
+
+  /**
+   * Update the SolarFlux Data Out wizard result fields.
+   */
+  function updateFluxOutWizard() {
+    const result = fluxOutWizardResult();
+    const f = fluxOutWizForm;
+    $(f).find("button[type=submit]").prop("disabled", !result);
+    const totalText = $("#fluxOutWizTotal");
+    if (!result) {
+      f.fluxOutWizResult.value = "";
+      totalText.text(invalidWizardTabsText(f));
+      return;
+    }
+    f.fluxOutWizResult.value = dataSizeText(result.total);
+    if (result.parts.length < 1) {
+      totalText.text("No apps subscribe.");
+      return;
+    }
+    // the sizes only break the total down, so they are left out when they would repeat it
+    const parts = result.parts.map((part) => {
+      var text = `${countText(Math.round(part.countPerApp), ...part.noun)} / month`;
+      if (result.parts.length > 1 || part.appCount !== 1) {
+        text += ` (${dataSizeText(part.bytesPerApp)})`;
+      }
+      if (part.appCount !== 1) {
+        text += ` to each of the ${countText(part.appCount, "app", "apps")}`;
+      }
+      return text;
+    });
+    totalText.text(`That is ${parts.join(", plus ")}.`);
+  }
+
+  /**
+   * Apply the SolarFlux Data Out wizard result to the configuration form, in the largest data
+   * size unit that keeps its value at least 1.
+   *
+   * Its events / day are shared with the User API Data wizard, so the two agree.
+   *
+   * @returns {boolean} `true` if the result was applied, `false` if a wizard field is invalid
+   */
+  function applyFluxOutWizard() {
+    const result = fluxOutWizardResult();
+    if (!result) {
+      return false;
+    }
+    setDataSizeField(form.fluxDataOut, result.total);
+    if (fluxOutWizForm.fluxOutWizEvents.checked) {
+      apiWizForm.apiWizEventCount.value = fluxOutWizForm.fluxOutWizEventCount.value;
+    }
     recalc();
     return true;
   }
@@ -1217,6 +1771,8 @@ var samplerApp = function (options) {
     $(form).on("click", ".dropdown-item[data-unit]", changeDataSizeUnit);
     setupInstructionsWizard();
     setupApiDataWizard();
+    setupFluxInWizard();
+    setupFluxOutWizard();
 
     setupSubscriptionRatesTable($("#tier-rates"), $("#tier-rates-hidden"));
     recalc();

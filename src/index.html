@@ -149,10 +149,12 @@
             <dt class="col-sm-3">SolarFlux Data In</dt>
             <dd class="col-sm-9">
               The total amount of data published to SolarFlux by all nodes per month<sup>‡</sup>.
+              The wrench button opens a wizard that estimates this from what your nodes publish.
             </dd>
             <dt class="col-sm-3">SolarFlux Data Out</dt>
             <dd class="col-sm-9">
-              The total amount of data retrieved from SolarFlux per month<sup>‡</sup>.
+              The total amount of data retrieved from SolarFlux per month<sup>‡</sup>. The wrench
+              button opens a wizard that estimates this from what your apps subscribe to.
             </dd>
             <dt class="col-sm-3">Show OCPP</dt>
             <dd class="col-sm-9">Toggle the display of OCPP configuration and associated costs.</dd>
@@ -359,6 +361,28 @@
                     step="any"
                     data-unit="MB"
                   />
+                  <button
+                    class="btn btn-outline-secondary input-group-end"
+                    type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#flux-in-wizard"
+                    title="SolarFlux Data In wizard"
+                    aria-label="SolarFlux Data In wizard"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      fill="currentColor"
+                      class="bi bi-wrench"
+                      viewBox="0 0 16 16"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M.102 2.223A3.004 3.004 0 0 0 3.78 5.897l6.341 6.252A3.003 3.003 0 0 0 13 16a3 3 0 1 0-.851-5.878L5.897 3.781A3.004 3.004 0 0 0 2.223.1l2.141 2.142L4 4l-1.757.364zm13.37 9.019.528.026.287.445.445.287.026.529L15 13l-.242.471-.026.529-.445.287-.287.445-.529.026L13 15l-.471-.242-.529-.026-.287-.445-.445-.287-.026-.529L11 13l.242-.471.026-.529.445-.287.287-.445.529-.026L13 11z"
+                      />
+                    </svg>
+                  </button>
                 </div>
               </div>
               <div class="mb-3 flux hidden">
@@ -373,6 +397,28 @@
                     step="any"
                     data-unit="MB"
                   />
+                  <button
+                    class="btn btn-outline-secondary input-group-end"
+                    type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#flux-out-wizard"
+                    title="SolarFlux Data Out wizard"
+                    aria-label="SolarFlux Data Out wizard"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      fill="currentColor"
+                      class="bi bi-wrench"
+                      viewBox="0 0 16 16"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M.102 2.223A3.004 3.004 0 0 0 3.78 5.897l6.341 6.252A3.003 3.003 0 0 0 13 16a3 3 0 1 0-.851-5.878L5.897 3.781A3.004 3.004 0 0 0 2.223.1l2.141 2.142L4 4l-1.757.364zm13.37 9.019.528.026.287.445.445.287.026.529L15 13l-.242.471-.026.529-.445.287-.287.445-.529.026L13 15l-.471-.242-.529-.026-.287-.445-.445-.287-.026-.529L11 13l.242-.471.026-.529.445-.287.287-.445.529-.026L13 11z"
+                      />
+                    </svg>
+                  </button>
                 </div>
               </div>
               <div class="mb-3 form-check form-switch">
@@ -955,6 +1001,380 @@
                 aria-describedby="apiWizTotal"
               />
               <div class="form-text" id="apiWizTotal"></div>
+            </div>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">Apply</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div
+      class="modal fade"
+      id="flux-in-wizard"
+      tabindex="-1"
+      aria-labelledby="flux-in-wizard-title"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-scrollable">
+        <form class="modal-content" id="flux-in-wizard-form" novalidate>
+          <div class="modal-header">
+            <h1 class="modal-title fs-5" id="flux-in-wizard-title">SolarFlux Data In wizard</h1>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <p>
+              Nodes can publish the datum they capture to SolarFlux, so apps can receive them as
+              they happen, and the data they publish counts as SolarFlux Data In. Datum and events
+              that SolarNetwork publishes for you, such as for OCPP chargers or Cloud Integrations,
+              do not count. Estimate what your nodes publish, and the wizard works out the SolarFlux
+              Data In per month.
+            </p>
+            <div class="mb-3">
+              <label for="fluxInWizNodeCount" class="form-label">Nodes publishing</label>
+              <input
+                type="number"
+                class="form-control"
+                id="fluxInWizNodeCount"
+                min="0"
+                step="1"
+                required
+                aria-describedby="fluxInWizNodeCountHelp"
+              />
+              <div class="invalid-feedback">
+                Enter a whole number from 0 to <span class="flux-in-wiz-node-max"></span>.
+              </div>
+              <div class="form-text" id="fluxInWizNodeCountHelp">
+                The nodes that publish to SolarFlux, up to the
+                <span class="flux-in-wiz-node-max-text"></span> in the cost explorer form.
+              </div>
+            </div>
+            <div class="mb-3">
+              <label for="fluxInWizSourceCount" class="form-label">Sources / node</label>
+              <input
+                type="number"
+                class="form-control"
+                id="fluxInWizSourceCount"
+                min="0"
+                step="any"
+                required
+                aria-describedby="fluxInWizSourceCountHelp"
+              />
+              <div class="invalid-feedback">
+                Enter a number from 0 to <span class="flux-in-wiz-source-max"></span>.
+              </div>
+              <div class="form-text" id="fluxInWizSourceCountHelp">
+                The sources each of those nodes publishes, up to the
+                <span class="flux-in-wiz-source-max-text"></span> / node in the cost explorer form.
+              </div>
+            </div>
+            <div class="mb-3">
+              <label for="fluxInWizDatumCount" class="form-label">Datum / source / hour</label>
+              <input
+                type="number"
+                class="form-control"
+                id="fluxInWizDatumCount"
+                min="0"
+                step="any"
+                required
+                aria-describedby="fluxInWizDatumCountHelp"
+              />
+              <div class="invalid-feedback">Enter a number.</div>
+              <div class="form-text" id="fluxInWizDatumCountHelp">
+                How often each source publishes. The suggested
+                <span class="flux-in-wiz-datum-default"></span> is the datum / source / hour in the
+                cost explorer form, but it is lower if a SolarFlux filter limits how often a source
+                publishes.
+              </div>
+            </div>
+            <div>
+              <label for="fluxInWizPropCount" class="form-label">Properties / datum</label>
+              <input
+                type="number"
+                class="form-control"
+                id="fluxInWizPropCount"
+                min="0"
+                step="any"
+                required
+                aria-describedby="fluxInWizPropCountHelp"
+              />
+              <div class="invalid-feedback">Enter a number.</div>
+              <div class="form-text" id="fluxInWizPropCountHelp">
+                The properties in each published datum. The suggested
+                <span class="flux-in-wiz-prop-default"></span> is the properties / datum in the cost
+                explorer form, but it is fewer if a SolarFlux filter leaves some out.
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <div class="w-100 mb-2">
+              <label for="fluxInWizDatumSize" class="form-label">Data / datum</label>
+              <input
+                type="text"
+                class="form-control bg-body-secondary"
+                id="fluxInWizDatumSize"
+                readonly
+                aria-describedby="fluxInWizDatumSizeHelp"
+              />
+              <div class="form-text" id="fluxInWizDatumSizeHelp">
+                Estimated as <span class="flux-wiz-size-datum"></span> per datum, plus
+                <span class="flux-wiz-size-property"></span> per property.
+              </div>
+            </div>
+            <div class="w-100">
+              <label for="fluxInWizResult" class="form-label">SolarFlux Data In / month</label>
+              <input
+                type="text"
+                class="form-control bg-body-secondary"
+                id="fluxInWizResult"
+                readonly
+                aria-describedby="fluxInWizTotal"
+              />
+              <div class="form-text" id="fluxInWizTotal"></div>
+            </div>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">Apply</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div
+      class="modal fade"
+      id="flux-out-wizard"
+      tabindex="-1"
+      aria-labelledby="flux-out-wizard-title"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-scrollable">
+        <form class="modal-content" id="flux-out-wizard-form" novalidate>
+          <div class="modal-header">
+            <h1 class="modal-title fs-5" id="flux-out-wizard-title">SolarFlux Data Out wizard</h1>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <p>
+              Apps can subscribe to SolarFlux to receive your datum and events as they happen, and
+              the data delivered to them counts as SolarFlux Data Out. Each subscriber receives its
+              own copy of every message, so count each open copy of an app, such as each browser tab
+              showing a live dashboard. Estimate what your apps subscribe to, and the wizard works
+              out the SolarFlux Data Out per month.
+            </p>
+            <ul class="nav nav-pills mb-3" id="flux-out-wiz-tabs" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link active"
+                  id="flux-out-wiz-datum-tab"
+                  type="button"
+                  role="tab"
+                  data-bs-toggle="pill"
+                  data-bs-target="#flux-out-wiz-datum"
+                  aria-controls="flux-out-wiz-datum"
+                  aria-selected="true"
+                >
+                  Datum
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link"
+                  id="flux-out-wiz-events-tab"
+                  type="button"
+                  role="tab"
+                  data-bs-toggle="pill"
+                  data-bs-target="#flux-out-wiz-events"
+                  aria-controls="flux-out-wiz-events"
+                  aria-selected="false"
+                >
+                  Events
+                </button>
+              </li>
+            </ul>
+            <div class="tab-content">
+              <div
+                class="tab-pane fade show active"
+                id="flux-out-wiz-datum"
+                role="tabpanel"
+                aria-labelledby="flux-out-wiz-datum-tab"
+                tabindex="0"
+              >
+                <div class="mb-3 form-check form-switch">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    id="fluxOutWizDatum"
+                    checked
+                    aria-describedby="fluxOutWizDatumHelp"
+                  />
+                  <label class="form-check-label" for="fluxOutWizDatum"
+                    >Apps subscribe to datum</label
+                  >
+                  <div class="form-text" id="fluxOutWizDatumHelp">
+                    Apps can receive the datum your nodes publish, and the datum SolarNetwork
+                    publishes for you, such as for OCPP chargers.
+                  </div>
+                </div>
+                <fieldset id="fluxOutWizDatumFields">
+                  <div class="mb-3">
+                    <label for="fluxOutWizDatumAppCount" class="form-label">Apps</label>
+                    <input
+                      type="number"
+                      class="form-control"
+                      id="fluxOutWizDatumAppCount"
+                      value="1"
+                      min="0"
+                      step="1"
+                      required
+                      aria-describedby="fluxOutWizDatumAppCountHelp"
+                    />
+                    <div class="invalid-feedback">Enter a whole number.</div>
+                    <div class="form-text" id="fluxOutWizDatumAppCountHelp">
+                      The apps that subscribe to datum.
+                    </div>
+                  </div>
+                  <div>
+                    <label for="fluxOutWizDatumShare" class="form-label">Datum / app</label>
+                    <div class="input-group has-validation">
+                      <input
+                        type="number"
+                        class="form-control"
+                        id="fluxOutWizDatumShare"
+                        value="100"
+                        min="0"
+                        max="100"
+                        step="any"
+                        required
+                        aria-describedby="fluxOutWizDatumShareHelp"
+                      />
+                      <span class="input-group-text">%</span>
+                      <div class="invalid-feedback">Enter a number from 0 to 100.</div>
+                    </div>
+                    <div class="form-text" id="fluxOutWizDatumShareHelp">
+                      The share of the datum each app subscribes to. Apps subscribe by node and
+                      source, so an app that watches some sources receives only theirs.
+                    </div>
+                  </div>
+                </fieldset>
+              </div>
+              <div
+                class="tab-pane fade"
+                id="flux-out-wiz-events"
+                role="tabpanel"
+                aria-labelledby="flux-out-wiz-events-tab"
+                tabindex="0"
+              >
+                <div class="mb-3 form-check form-switch">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    id="fluxOutWizEvents"
+                    aria-describedby="fluxOutWizEventsHelp"
+                  />
+                  <label class="form-check-label" for="fluxOutWizEvents"
+                    >Apps subscribe to events</label
+                  >
+                  <div class="form-text" id="fluxOutWizEventsHelp">
+                    Apps can receive your account's events as they happen, such as OCPP charger
+                    status changes or Cloud Integrations errors. SolarNetwork publishes every event
+                    to SolarFlux.
+                  </div>
+                </div>
+                <fieldset id="fluxOutWizEventFields" disabled>
+                  <div class="mb-3">
+                    <label for="fluxOutWizEventAppCount" class="form-label">Apps</label>
+                    <input
+                      type="number"
+                      class="form-control"
+                      id="fluxOutWizEventAppCount"
+                      value="1"
+                      min="0"
+                      step="1"
+                      required
+                      aria-describedby="fluxOutWizEventAppCountHelp"
+                    />
+                    <div class="invalid-feedback">Enter a whole number.</div>
+                    <div class="form-text" id="fluxOutWizEventAppCountHelp">
+                      The apps that subscribe to events.
+                    </div>
+                  </div>
+                  <div class="mb-3">
+                    <label for="fluxOutWizEventCount" class="form-label">Events / day</label>
+                    <input
+                      type="number"
+                      class="form-control"
+                      id="fluxOutWizEventCount"
+                      min="0"
+                      step="any"
+                      required
+                      aria-describedby="fluxOutWizEventCountHelp"
+                    />
+                    <div class="invalid-feedback">Enter a number.</div>
+                    <div class="form-text" id="fluxOutWizEventCountHelp">
+                      The events your account has each day, each estimated at
+                      <span class="flux-wiz-size-event"></span>. The suggested
+                      <span class="flux-out-wiz-event-default"></span> allows
+                      <span class="flux-out-wiz-event-base"></span> a day, plus
+                      <span class="flux-out-wiz-event-ocpp"></span> for each OCPP charger in the
+                      cost explorer form, as in the User API Data wizard.
+                    </div>
+                  </div>
+                  <div class="">
+                    <label for="fluxOutWizEventShare" class="form-label">Events / app</label>
+                    <div class="input-group has-validation">
+                      <input
+                        type="number"
+                        class="form-control"
+                        id="fluxOutWizEventShare"
+                        value="100"
+                        min="0"
+                        max="100"
+                        step="any"
+                        required
+                        aria-describedby="fluxOutWizEventShareHelp"
+                      />
+                      <span class="input-group-text">%</span>
+                      <div class="invalid-feedback">Enter a number from 0 to 100.</div>
+                    </div>
+                    <div class="form-text" id="fluxOutWizEventShareHelp">
+                      The share of the events each app subscribes to. Apps subscribe by event tag,
+                      so an app that watches some tags, such as only OCPP charger events, receives
+                      only theirs.
+                    </div>
+                  </div>
+                </fieldset>
+              </div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <div class="w-100 mb-2">
+              <label for="fluxOutWizDatumAvailable" class="form-label">Datum published</label>
+              <input
+                type="text"
+                class="form-control bg-body-secondary"
+                id="fluxOutWizDatumAvailable"
+                readonly
+                aria-describedby="fluxOutWizDatumAvailableHelp"
+              />
+              <div class="form-text" id="fluxOutWizDatumAvailableHelp"></div>
+            </div>
+            <div class="w-100">
+              <label for="fluxOutWizResult" class="form-label">SolarFlux Data Out / month</label>
+              <input
+                type="text"
+                class="form-control bg-body-secondary"
+                id="fluxOutWizResult"
+                readonly
+                aria-describedby="fluxOutWizTotal"
+              />
+              <div class="form-text" id="fluxOutWizTotal"></div>
             </div>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
             <button type="submit" class="btn btn-primary">Apply</button>
