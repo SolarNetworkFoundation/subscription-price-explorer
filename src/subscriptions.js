@@ -2,6 +2,7 @@
 "use strict";
 
 import $ from "jquery";
+import Modal from "bootstrap/js/dist/modal";
 
 var app;
 
@@ -91,7 +92,33 @@ var samplerApp = function (options) {
     ["GB", 9],
   ]);
 
+  /**
+   * A Map of time period unit -> number of periods per month.
+   *
+   * @type Map
+   */
+  const periodsPerMonth = new Map([
+    ["Hour", (24 * 365) / 12],
+    ["Day", 365 / 12],
+    ["Month", 1],
+  ]);
+
+  /**
+   * The instructions wizard form.
+   *
+   * @type HTMLFormElement
+   */
+  var instrWizForm;
+
+  /**
+   * The instructions wizard field values when it was shown, to restore if closed without applying.
+   *
+   * @type Object
+   */
+  var instrWizSavedValues;
+
   const numFormat = new Intl.NumberFormat("en-NZ");
+  const decimalFormat = new Intl.NumberFormat("en-NZ", { maximumFractionDigits: 2 });
   const costFormat = new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" });
   var recalcTimer;
 
@@ -528,6 +555,47 @@ var samplerApp = function (options) {
   }
 
   /**
+   * Add a unit drop-down menu to the end of a form field's input group.
+   *
+   * @param {HTMLInputElement} field the field, whose `data-unit` attribute holds its selected unit
+   * @param {Iterable<String>} units the units to show in the menu
+   */
+  function addUnitMenu(field, units) {
+    const unit = field.dataset.unit;
+    const toggle = $(
+      '<button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">',
+    ).text(unit);
+    const menu = $('<ul class="dropdown-menu dropdown-menu-end">');
+    for (let u of units) {
+      const item = $('<button class="dropdown-item" type="button">').attr("data-unit", u).text(u);
+      if (u === unit) {
+        item.addClass("active").attr("aria-current", "true");
+      }
+      menu.append($("<li>").append(item));
+    }
+    $(field).closest(".input-group").append(toggle, menu);
+  }
+
+  /**
+   * Select a unit in a form field's unit drop-down menu.
+   *
+   * @param {HTMLInputElement} field the field
+   * @param {String} unit the unit to select
+   */
+  function selectUnit(field, unit) {
+    const group = $(field).closest(".input-group");
+    field.dataset.unit = unit;
+    group.find(".dropdown-toggle").text(unit);
+    group.find(".dropdown-item").each(function () {
+      if (this.dataset.unit === unit) {
+        $(this).addClass("active").attr("aria-current", "true");
+      } else {
+        $(this).removeClass("active").removeAttr("aria-current");
+      }
+    });
+  }
+
+  /**
    * Add a data size unit drop-down menu after each `input.data-size` form field.
    *
    * Each field's `data-unit` attribute holds its selected unit, from the
@@ -537,22 +605,8 @@ var samplerApp = function (options) {
     $(form)
       .find("input.data-size")
       .each(function () {
-        const unit = this.dataset.unit;
-        const toggle = $(
-          '<button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">',
-        ).text(unit);
-        const menu = $('<ul class="dropdown-menu dropdown-menu-end">');
-        for (let u of dataSizeUnitExponents.keys()) {
-          const item = $('<button class="dropdown-item" type="button">')
-            .attr("data-unit", u)
-            .text(u);
-          if (u === unit) {
-            item.addClass("active").attr("aria-current", "true");
-          }
-          menu.append($("<li>").append(item));
-        }
-        this.step = unit === "B" ? "1" : "any";
-        $(this).after(toggle, menu);
+        addUnitMenu(this, dataSizeUnitExponents.keys());
+        this.step = this.dataset.unit === "B" ? "1" : "any";
       });
   }
 
@@ -560,9 +614,7 @@ var samplerApp = function (options) {
    * Handle a data size unit menu selection, converting the field value to the selected unit.
    */
   function changeDataSizeUnit() {
-    const item = $(this);
-    const group = item.closest(".input-group");
-    const field = group.find("input.data-size").get(0);
+    const field = $(this).closest(".input-group").find("input.data-size").get(0);
     const unit = this.dataset.unit;
     const prevUnit = field.dataset.unit;
     if (unit === prevUnit) {
@@ -579,12 +631,174 @@ var samplerApp = function (options) {
       }
       field.value = val;
     }
-    field.dataset.unit = unit;
     field.step = unit === "B" ? "1" : "any";
-    group.find(".dropdown-toggle").text(unit);
-    group.find(".dropdown-item").removeClass("active").removeAttr("aria-current");
-    item.addClass("active").attr("aria-current", "true");
+    selectUnit(field, unit);
     recalc();
+  }
+
+  /**
+   * Set up the instructions wizard modal.
+   */
+  function setupInstructionsWizard() {
+    instrWizForm = document.getElementById("instructions-wizard-form");
+    const modal = document.getElementById("instructions-wizard");
+    const updateField = instrWizForm.instrWizUpdateCount;
+    addUnitMenu(updateField, periodsPerMonth.keys());
+    $(instrWizForm).on("click", ".dropdown-item[data-unit]", function () {
+      selectUnit(updateField, this.dataset.unit);
+      updateInstructionsWizard();
+    });
+    $(instrWizForm).on("input", "input", updateInstructionsWizard);
+    $(instrWizForm).on("submit", function (event) {
+      event.preventDefault();
+      if (applyInstructionsWizard()) {
+        instrWizSavedValues = undefined;
+        Modal.getOrCreateInstance(modal).hide();
+      }
+    });
+    modal.addEventListener("show.bs.modal", showInstructionsWizard);
+    modal.addEventListener("shown.bs.modal", function () {
+      instrWizForm.instrWizNodeCount.select();
+    });
+    modal.addEventListener("hidden.bs.modal", function () {
+      // discard changes when closed without applying them
+      if (instrWizSavedValues) {
+        restoreInstructionsWizard(instrWizSavedValues);
+        instrWizSavedValues = undefined;
+      }
+    });
+  }
+
+  /**
+   * Restore the instructions wizard fields.
+   *
+   * @param {Object} values the field values, from `instructionsWizardValues()`
+   */
+  function restoreInstructionsWizard(values) {
+    instrWizForm.instrWizNodeCount.value = values.nodes;
+    instrWizForm.instrWizControlCount.value = values.controls;
+    instrWizForm.instrWizUpdateCount.value = values.updates;
+    selectUnit(instrWizForm.instrWizUpdateCount, values.period);
+    updateInstructionsWizard();
+  }
+
+  /**
+   * Get the instructions wizard field values.
+   *
+   * @returns {Object} the field values, with `nodes`, `controls`, `updates`, and `period`
+   *                   properties
+   */
+  function instructionsWizardValues() {
+    return {
+      nodes: instrWizForm.instrWizNodeCount.value,
+      controls: instrWizForm.instrWizControlCount.value,
+      updates: instrWizForm.instrWizUpdateCount.value,
+      period: instrWizForm.instrWizUpdateCount.dataset.unit,
+    };
+  }
+
+  /**
+   * Prepare the instructions wizard to be shown, limiting its node count to the configured nodes.
+   *
+   * The node count defaults to the configured nodes, and keeps following them unless a
+   * smaller node count is chosen.
+   */
+  function showInstructionsWizard() {
+    const field = instrWizForm.instrWizNodeCount;
+    const nodeCount = Math.max(0, Math.floor(configurationNumber("nodeCount")));
+    if (field.value === "" || field.value === field.max || Number(field.value) > nodeCount) {
+      field.value = nodeCount;
+    }
+    field.max = nodeCount;
+    $(instrWizForm).find(".instr-wiz-node-max").text(numFormat.format(nodeCount));
+    instrWizSavedValues = instructionsWizardValues();
+    updateInstructionsWizard();
+  }
+
+  /**
+   * Calculate the instructions wizard result.
+   *
+   * The instructions are averaged over all the configured nodes, because the configuration form
+   * applies the instructions issued / node / month to every node.
+   *
+   * @returns {Object|undefined} the result, with `nodeCount`, `instrNodeCount`, `total`, and
+   *                             `perNode` properties, or `undefined` if a wizard field is invalid
+   */
+  function instructionsWizardResult() {
+    var valid = true;
+    $(instrWizForm)
+      .find("input:not([readonly])")
+      .each(function () {
+        const fieldValid = this.value !== "" && this.validity.valid;
+        $(this).toggleClass("is-invalid", !fieldValid);
+        valid = valid && fieldValid;
+      });
+    if (!valid) {
+      return undefined;
+    }
+    const nodeCount = Number(instrWizForm.instrWizNodeCount.max);
+    const instrNodeCount = Number(instrWizForm.instrWizNodeCount.value);
+    const updateField = instrWizForm.instrWizUpdateCount;
+    const total =
+      instrNodeCount *
+      Number(instrWizForm.instrWizControlCount.value) *
+      Number(updateField.value) *
+      periodsPerMonth.get(updateField.dataset.unit);
+    const perNode = nodeCount > 0 ? Number((total / nodeCount).toFixed(2)) : 0;
+    return { nodeCount, instrNodeCount, total, perNode };
+  }
+
+  /**
+   * Update the instructions wizard result fields.
+   */
+  function updateInstructionsWizard() {
+    const result = instructionsWizardResult();
+    $(instrWizForm).find("button[type=submit]").prop("disabled", !result);
+    const resultField = instrWizForm.instrWizResult;
+    const totalText = $("#instrWizTotal");
+    if (!result) {
+      resultField.value = "";
+      totalText.text("");
+      return;
+    }
+    resultField.value = decimalFormat.format(result.perNode);
+    const total = countText(result.total, "instruction", "instructions");
+    const nodes = countText(result.nodeCount, "node", "nodes");
+    if (result.instrNodeCount < result.nodeCount) {
+      const instrNodes = countText(result.instrNodeCount, "node", "nodes");
+      totalText.text(
+        `That is ${total} / month on ${instrNodes}, averaged over the ${nodes} in the cost explorer form.`,
+      );
+    } else {
+      totalText.text(`That is ${total} / month across ${nodes}.`);
+    }
+  }
+
+  /**
+   * Format a count with a singular or plural noun.
+   *
+   * @param {Number} count the count
+   * @param {String} singular the noun to use when `count` is 1
+   * @param {String} plural the noun to use otherwise
+   * @returns {String} the formatted count and noun
+   */
+  function countText(count, singular, plural) {
+    return `${decimalFormat.format(count)} ${count === 1 ? singular : plural}`;
+  }
+
+  /**
+   * Apply the instructions wizard result to the configuration form.
+   *
+   * @returns {boolean} `true` if the result was applied, `false` if a wizard field is invalid
+   */
+  function applyInstructionsWizard() {
+    const result = instructionsWizardResult();
+    if (!result) {
+      return false;
+    }
+    configurationNumber("instructionsIssuedPerNodePerMonthCount", result.perNode);
+    recalc();
+    return true;
   }
 
   function toggleTierRateGroup(key, show) {
@@ -629,13 +843,15 @@ var samplerApp = function (options) {
     });
 
     // listen for changes on all non-derived form elements to recalculate output
-    $("input:not(.derived)").on("keyup change", function () {
-      // add a small delay after each keypress before actually attempting to recalculate
-      if (recalcTimer) {
-        clearTimeout(recalcTimer);
-      }
-      recalcTimer = setTimeout(recalc, 500);
-    });
+    $(form)
+      .find("input:not(.derived)")
+      .on("keyup change", function () {
+        // add a small delay after each keypress before actually attempting to recalculate
+        if (recalcTimer) {
+          clearTimeout(recalcTimer);
+        }
+        recalcTimer = setTimeout(recalc, 500);
+      });
 
     $("#toggle-inc-flux").on("change", toggleShowFlux);
     $("#toggle-inc-ocpp").on("change", toggleShowOcpp);
@@ -647,6 +863,7 @@ var samplerApp = function (options) {
 
     setupDataSizeFields();
     $(form).on("click", ".dropdown-item[data-unit]", changeDataSizeUnit);
+    setupInstructionsWizard();
 
     setupSubscriptionRatesTable($("#tier-rates"), $("#tier-rates-hidden"));
     recalc();

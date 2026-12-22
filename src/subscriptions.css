@@ -68,3 +68,7 @@ label.derived {
   --bs-table-border-color: rgb(203, 204, 206);
   border-color: var(--bs-table-border-color);
 }
+
+.bi {
+  vertical-align: -0.125em;
+}
