@@ -148,6 +148,7 @@ var samplerApp = function (options) {
     const instructionsIssuedPerNodePerMonthCount = configurationNumber(
       "instructionsIssuedPerNodePerMonthCount",
     );
+    const userApiDataPerMonthCount = configurationNumber("userApiData");
     const fluxInPerMonthCount = configurationNumber("fluxDataIn");
     const fluxOutPerMonthCount = configurationNumber("fluxDataOut");
     const ocppChargersPerMonthCount = configurationNumber("ocppChargerCount");
@@ -178,6 +179,7 @@ var samplerApp = function (options) {
       instructionsIssuedPerMonth,
       tiers.get("instr-issued"),
     );
+    const userApiDataCostPerMonth = calculateCost(userApiDataPerMonthCount, tiers.get("api-data"));
 
     const rowData = new Map();
     rowData.set("propInCount", numFormat.format(propInCountPerMonth));
@@ -185,6 +187,7 @@ var samplerApp = function (options) {
     rowData.set("propInCost", costFormat.format(propInCostPerMonth));
     rowData.set("datumQueriedCost", costFormat.format(datumQueriedCostPerMonth));
     rowData.set("instructionsIssuedCost", costFormat.format(instructionsIssuedCostPerMonth));
+    rowData.set("userApiDataCost", costFormat.format(userApiDataCostPerMonth));
 
     var runningTotalCost = 0;
 
@@ -248,6 +251,7 @@ var samplerApp = function (options) {
             datumQueriedCostPerMonth +
             datumDaysStoredCost +
             instructionsIssuedCostPerMonth +
+            userApiDataCostPerMonth +
             fluxDataInCost +
             fluxDataOutCost +
             ocppChargerCost +
@@ -284,6 +288,8 @@ var samplerApp = function (options) {
       return "Datum Days Stored";
     } else if (key === "instr-issued") {
       return "Instructions Issued";
+    } else if (key === "api-data") {
+      return "User API";
     } else if (key === "ocpp-chargers") {
       return "OCPP Chargers";
     } else if (key === "oscp-cap-groups") {
@@ -572,6 +578,10 @@ export default function startApp() {
     ["instr-issued", 10_000, 0.00005],
     ["instr-issued", 100_000, 0.00002],
     ["instr-issued", 1_000_000, 0.00001],
+    ["api-data", 0, 0.00000005],
+    ["api-data", 100_000_000, 0.0000000175],
+    ["api-data", 1_000_000_000, 0.000000008],
+    ["api-data", 10_000_000_000, 0.0000000035],
     ["flux-data-in", 0, 0.00000001],
     ["flux-data-in", 1_000_000_000, 0.000000006],
     ["flux-data-in", 10_000_000_000, 0.000000003],

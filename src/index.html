@@ -47,6 +47,11 @@
             <dd class="col-sm-9">
               The number of instructions issued to all nodes in your account.
             </dd>
+            <dt class="col-sm-3">User API</dt>
+            <dd class="col-sm-9">
+              The amount of data returned by SolarUser API requests made with your account, in
+              bytes.
+            </dd>
             <dt class="col-sm-3">SolarFlux Data In</dt>
             <dd class="col-sm-9">
               The amount of data posted to SolarFlux across all nodes in your account, in bytes.
@@ -129,6 +134,10 @@
             </dd>
             <dt class="col-sm-3">Instructions issued / node / month</dt>
             <dd class="col-sm-9">The number of instructions issued to each node per month.</dd>
+            <dt class="col-sm-3">User API Data</dt>
+            <dd class="col-sm-9">
+              The total amount of data returned by SolarUser API requests per month, in bytes.
+            </dd>
             <dt class="col-sm-3">Show SolarFlux</dt>
             <dd class="col-sm-9">
               Toggle the display of SolarFlux configuration and associated costs.
@@ -261,6 +270,16 @@
                   class="form-control form-control-sm"
                   id="instructionsIssuedPerNodePerMonthCount"
                   value="10"
+                  min="0"
+                />
+              </div>
+              <div class="mb-3">
+                <label for="userApiData" class="form-label">User API Data</label>
+                <input
+                  type="number"
+                  class="form-control form-control-sm"
+                  id="userApiData"
+                  value="20000000"
                   min="0"
                 />
               </div>
@@ -432,7 +451,8 @@
                   <th>Properties Posted Cost</th>
                   <th>Datum Queried Cost</th>
                   <th>Datum Days Stored Cost</th>
-                  <th>Instructions Issued</th>
+                  <th>Instructions Issued Cost</th>
+                  <th>User API Data Cost</th>
                   <th class="flux hidden">SolarFlux In Cost</th>
                   <th class="flux hidden">SolarFlux Out Cost</th>
                   <th class="ocpp hidden">OCPP Cost</th>
@@ -454,6 +474,7 @@
                   <td data-tprop="datumQueriedCost"></td>
                   <td data-tprop="datumDaysStoredCost"></td>
                   <td data-tprop="instructionsIssuedCost"></td>
+                  <td data-tprop="userApiDataCost"></td>
                   <td data-tprop="fluxDataInCost" class="flux hidden"></td>
                   <td data-tprop="fluxDataOutCost" class="flux hidden"></td>
                   <td data-tprop="ocppChargerCost" class="ocpp hidden"></td>
