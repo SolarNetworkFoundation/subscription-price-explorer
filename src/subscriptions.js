@@ -3,6 +3,7 @@
 
 import $ from "jquery";
 import Modal from "bootstrap/js/dist/modal";
+import Tab from "bootstrap/js/dist/tab";
 
 var app;
 
@@ -116,6 +117,51 @@ var samplerApp = function (options) {
    * @type Object
    */
   var instrWizSavedValues;
+
+  /**
+   * A Map of look-back time unit -> number of hours.
+   *
+   * @type Map
+   */
+  const lookbackHours = new Map([
+    ["Minute", 1 / 60],
+    ["Hour", 1],
+    ["Day", 24],
+  ]);
+
+  /**
+   * Estimated SolarUser API response sizes, in bytes, from the JSON the API returns.
+   *
+   * A response has an envelope and usually a small object, such as an instruction or a token.
+   * Nodes are as in a node list, with their location; sources are as their metadata; events are
+   * with their tags and data.
+   *
+   * @type Object
+   */
+  const apiDataSizes = Object.freeze({ request: 500, node: 600, source: 200, event: 400 });
+
+  /**
+   * The suggested events / day for the User API Data wizard: a base amount, plus an amount for
+   * each OCPP charger (status changes and instruction results, not every charger message).
+   *
+   * @type Object
+   */
+  const apiWizEventsPerDay = Object.freeze({ base: 50, ocppCharger: 40 });
+
+  /**
+   * The User API Data wizard form.
+   *
+   * @type HTMLFormElement
+   */
+  var apiWizForm;
+
+  /**
+   * The User API Data wizard field values when it was shown, to restore if closed without
+   * applying.
+   *
+   * @type Object
+   */
+  var apiWizSavedValues;
 
   const numFormat = new Intl.NumberFormat("en-NZ");
   const decimalFormat = new Intl.NumberFormat("en-NZ", { maximumFractionDigits: 2 });
@@ -555,7 +601,9 @@ var samplerApp = function (options) {
   }
 
   /**
-   * Add a unit drop-down menu to the end of a form field's input group.
+   * Add a unit drop-down menu to a form field's input group.
+   *
+   * The menu goes at the end of the group, or before an element with the `input-group-end` class.
    *
    * @param {HTMLInputElement} field the field, whose `data-unit` attribute holds its selected unit
    * @param {Iterable<String>} units the units to show in the menu
@@ -573,7 +621,13 @@ var samplerApp = function (options) {
       }
       menu.append($("<li>").append(item));
     }
-    $(field).closest(".input-group").append(toggle, menu);
+    const group = $(field).closest(".input-group");
+    const end = group.children(".input-group-end").first();
+    if (end.length) {
+      end.before(toggle, menu);
+    } else {
+      group.append(toggle, menu);
+    }
   }
 
   /**
@@ -801,6 +855,304 @@ var samplerApp = function (options) {
     return true;
   }
 
+  /**
+   * Express a data size in the largest data size unit that keeps its value at least 1.
+   *
+   * @param {Number} bytes the data size, in bytes
+   * @returns {Object} the size, with `value` (in whole bytes or to 2 decimal places) and `unit`
+   *                   properties
+   */
+  function dataSize(bytes) {
+    var unit = "B";
+    for (let [u, exp] of dataSizeUnitExponents) {
+      if (bytes >= shiftDecimal(1, exp)) {
+        unit = u;
+      }
+    }
+    const value =
+      unit === "B"
+        ? Math.round(bytes)
+        : Number(shiftDecimal(bytes, -dataSizeUnitExponents.get(unit)).toFixed(2));
+    return { value, unit };
+  }
+
+  /**
+   * Format a data size, in the largest data size unit that keeps its value at least 1.
+   *
+   * @param {Number} bytes the data size, in bytes
+   * @returns {String} the formatted size and unit
+   */
+  function dataSizeText(bytes) {
+    const size = dataSize(bytes);
+    return `${decimalFormat.format(size.value)} ${size.unit}`;
+  }
+
+  /**
+   * Set up the User API Data wizard modal.
+   */
+  function setupApiDataWizard() {
+    apiWizForm = document.getElementById("api-data-wizard-form");
+    const modal = document.getElementById("api-data-wizard");
+    addUnitMenu(apiWizForm.apiWizRequestCount, periodsPerMonth.keys());
+    addUnitMenu(apiWizForm.apiWizCheckCount, periodsPerMonth.keys());
+    addUnitMenu(apiWizForm.apiWizLookback, lookbackHours.keys());
+    const wiz = $(apiWizForm);
+    wiz.find(".api-wiz-size-request").text(dataSizeText(apiDataSizes.request));
+    wiz.find(".api-wiz-size-node").text(dataSizeText(apiDataSizes.node));
+    wiz.find(".api-wiz-size-source").text(dataSizeText(apiDataSizes.source));
+    wiz.find(".api-wiz-event-base").text(numFormat.format(apiWizEventsPerDay.base));
+    wiz.find(".api-wiz-event-ocpp").text(numFormat.format(apiWizEventsPerDay.ocppCharger));
+    wiz.on("click", ".dropdown-item[data-unit]", function () {
+      selectUnit($(this).closest(".input-group").find("input").get(0), this.dataset.unit);
+      updateApiDataWizard();
+    });
+    wiz.on("input", "input[type=number]", updateApiDataWizard);
+    apiWizForm.apiWizEvents.addEventListener("change", function () {
+      document.getElementById("apiWizEventFields").disabled = !this.checked;
+      updateApiDataWizard();
+    });
+    wiz.on("submit", function (event) {
+      event.preventDefault();
+      if (applyApiDataWizard()) {
+        apiWizSavedValues = undefined;
+        Modal.getOrCreateInstance(modal).hide();
+      }
+    });
+    modal.addEventListener("show.bs.modal", showApiDataWizard);
+    modal.addEventListener("shown.bs.modal", function () {
+      apiWizForm.apiWizAppCount.select();
+    });
+    modal.addEventListener("hidden.bs.modal", function () {
+      // discard changes when closed without applying them
+      if (apiWizSavedValues) {
+        restoreApiDataWizard(apiWizSavedValues);
+        apiWizSavedValues = undefined;
+      }
+    });
+  }
+
+  /**
+   * Restore the User API Data wizard fields.
+   *
+   * @param {Object} values the field values, from `apiDataWizardValues()`
+   */
+  function restoreApiDataWizard(values) {
+    const f = apiWizForm;
+    f.apiWizAppCount.value = values.apps;
+    f.apiWizRequestCount.value = values.requests;
+    selectUnit(f.apiWizRequestCount, values.requestPeriod);
+    f.apiWizNodeCount.value = values.nodes;
+    f.apiWizSourceCount.value = values.sources;
+    f.apiWizEvents.checked = values.events;
+    document.getElementById("apiWizEventFields").disabled = !values.events;
+    f.apiWizEventCount.value = values.eventCount;
+    f.apiWizCheckCount.value = values.checks;
+    selectUnit(f.apiWizCheckCount, values.checkPeriod);
+    f.apiWizLookback.value = values.lookback;
+    selectUnit(f.apiWizLookback, values.lookbackUnit);
+    updateApiDataWizard();
+  }
+
+  /**
+   * Get the User API Data wizard field values.
+   *
+   * @returns {Object} the field values
+   */
+  function apiDataWizardValues() {
+    const f = apiWizForm;
+    return {
+      apps: f.apiWizAppCount.value,
+      requests: f.apiWizRequestCount.value,
+      requestPeriod: f.apiWizRequestCount.dataset.unit,
+      nodes: f.apiWizNodeCount.value,
+      sources: f.apiWizSourceCount.value,
+      events: f.apiWizEvents.checked,
+      eventCount: f.apiWizEventCount.value,
+      checks: f.apiWizCheckCount.value,
+      checkPeriod: f.apiWizCheckCount.dataset.unit,
+      lookback: f.apiWizLookback.value,
+      lookbackUnit: f.apiWizLookback.dataset.unit,
+    };
+  }
+
+  /**
+   * Prepare the User API Data wizard to be shown, following the configuration form.
+   *
+   * The wizard opens on its Apps tab. The nodes / request default to the configured nodes, and
+   * keep following them unless a smaller count is chosen. The sources / request are limited to
+   * the configured sources. The events / day keep following the suggested count, from the
+   * configured OCPP chargers, until changed.
+   */
+  function showApiDataWizard() {
+    const f = apiWizForm;
+    const wiz = $(f);
+    Tab.getOrCreateInstance(document.getElementById("api-wiz-apps-tab")).show();
+
+    const nodeCount = Math.max(0, Math.floor(configurationNumber("nodeCount")));
+    const nodeField = f.apiWizNodeCount;
+    if (
+      nodeField.value === "" ||
+      nodeField.value === nodeField.max ||
+      Number(nodeField.value) > nodeCount
+    ) {
+      nodeField.value = nodeCount;
+    }
+    nodeField.max = nodeCount;
+    wiz.find(".api-wiz-node-max").text(numFormat.format(nodeCount));
+    wiz.find(".api-wiz-node-max-text").text(countText(nodeCount, "node", "nodes"));
+
+    const sourceCount = Math.max(
+      0,
+      Math.floor(nodeCount * configurationNumber("sourcesPerNodeCount")),
+    );
+    const sourceField = f.apiWizSourceCount;
+    if (Number(sourceField.value) > sourceCount) {
+      sourceField.value = sourceCount;
+    }
+    sourceField.max = sourceCount;
+    wiz.find(".api-wiz-source-max").text(numFormat.format(sourceCount));
+    wiz.find(".api-wiz-source-max-text").text(countText(sourceCount, "source", "sources"));
+
+    const chargerCount = includeOcpp ? Math.max(0, configurationNumber("ocppChargerCount")) : 0;
+    const eventCount = apiWizEventsPerDay.base + chargerCount * apiWizEventsPerDay.ocppCharger;
+    const eventField = f.apiWizEventCount;
+    if (eventField.value === "" || eventField.value === eventField.dataset.suggested) {
+      eventField.value = eventCount;
+    }
+    eventField.dataset.suggested = String(eventCount);
+    wiz.find(".api-wiz-event-default").text(numFormat.format(eventCount));
+
+    apiWizSavedValues = apiDataWizardValues();
+    updateApiDataWizard();
+  }
+
+  /**
+   * Calculate the User API Data wizard result.
+   *
+   * Every check for events reads all the events in its look-back, so each app reads each event
+   * once for every check in the look-back, and at least once.
+   *
+   * @returns {Object|undefined} the result, with `appCount`, `requestCount`, `requestSize`,
+   *                             `requestBytes`, `eventCount`, `eventReads` (per app),
+   *                             `eventBytes`, and `total` properties, or `undefined` if a wizard
+   *                             field is invalid
+   */
+  function apiDataWizardResult() {
+    var valid = true;
+    $(apiWizForm)
+      .find("input[type=number]")
+      .each(function () {
+        const fieldValid = this.disabled || (this.value !== "" && this.validity.valid);
+        $(this).toggleClass("is-invalid", !fieldValid);
+        valid = valid && fieldValid;
+      });
+    if (!valid) {
+      return undefined;
+    }
+    const f = apiWizForm;
+    const appCount = Number(f.apiWizAppCount.value);
+    const requestField = f.apiWizRequestCount;
+    const requestCount =
+      appCount * Number(requestField.value) * periodsPerMonth.get(requestField.dataset.unit);
+    const requestSize =
+      apiDataSizes.request +
+      Number(f.apiWizNodeCount.value) * apiDataSizes.node +
+      Number(f.apiWizSourceCount.value) * apiDataSizes.source;
+    const requestBytes = requestCount * requestSize;
+
+    var eventCount = 0;
+    var eventReads = 0;
+    if (f.apiWizEvents.checked) {
+      const checkField = f.apiWizCheckCount;
+      const checksPerMonth =
+        Number(checkField.value) * periodsPerMonth.get(checkField.dataset.unit);
+      eventCount = Number(f.apiWizEventCount.value) * periodsPerMonth.get("Day");
+      if (checksPerMonth > 0) {
+        const checkHours = periodsPerMonth.get("Hour") / checksPerMonth;
+        const lookbackField = f.apiWizLookback;
+        const lookback =
+          Number(lookbackField.value) * lookbackHours.get(lookbackField.dataset.unit);
+        eventReads = Math.max(1, lookback / checkHours);
+      }
+    }
+    const eventBytes = appCount * eventCount * eventReads * apiDataSizes.event;
+
+    return {
+      appCount,
+      requestCount,
+      requestSize,
+      requestBytes,
+      eventCount,
+      eventReads,
+      eventBytes,
+      total: requestBytes + eventBytes,
+    };
+  }
+
+  /**
+   * Update the User API Data wizard result fields.
+   */
+  function updateApiDataWizard() {
+    const result = apiDataWizardResult();
+    const f = apiWizForm;
+    $(f).find("button[type=submit]").prop("disabled", !result);
+    const totalText = $("#apiWizTotal");
+    if (!result) {
+      f.apiWizRequestSize.value = "";
+      f.apiWizResult.value = "";
+      // name the tabs with invalid fields, as one may not be shown
+      const tabs = $(f)
+        .find(".tab-pane")
+        .filter(function () {
+          return $(this).find(".is-invalid").length > 0;
+        })
+        .map(function () {
+          return $(`[data-bs-target="#${this.id}"]`).text().trim();
+        })
+        .get();
+      totalText.text(
+        tabs.length > 0
+          ? `Correct the highlighted fields on the ${tabs.join(" and ")} tab${tabs.length > 1 ? "s" : ""}.`
+          : "",
+      );
+      return;
+    }
+    f.apiWizRequestSize.value = dataSizeText(result.requestSize);
+    f.apiWizResult.value = dataSizeText(result.total);
+    const requests = countText(Math.round(result.requestCount), "request", "requests");
+    // the sizes only break the total down, so they are left out when there is only one part
+    var text = `That is ${requests} / month`;
+    if (f.apiWizEvents.checked) {
+      const events = countText(Math.round(result.eventCount), "event", "events");
+      const reads =
+        result.eventReads === 1 ? "once" : countText(result.eventReads, "time", "times");
+      const apps = result.appCount === 1 ? "" : ` by each of the ${result.appCount} apps`;
+      text += ` (${dataSizeText(result.requestBytes)})`;
+      text += `, plus ${events} / month read ${reads}${apps} (${dataSizeText(result.eventBytes)})`;
+    }
+    totalText.text(`${text}.`);
+  }
+
+  /**
+   * Apply the User API Data wizard result to the configuration form, in the largest data size
+   * unit that keeps its value at least 1.
+   *
+   * @returns {boolean} `true` if the result was applied, `false` if a wizard field is invalid
+   */
+  function applyApiDataWizard() {
+    const result = apiDataWizardResult();
+    if (!result) {
+      return false;
+    }
+    const size = dataSize(result.total);
+    const field = form.userApiData;
+    field.value = size.value;
+    field.step = size.unit === "B" ? "1" : "any";
+    selectUnit(field, size.unit);
+    recalc();
+    return true;
+  }
+
   function toggleTierRateGroup(key, show) {
     var src, dest;
     if (show) {
@@ -864,6 +1216,7 @@ var samplerApp = function (options) {
     setupDataSizeFields();
     $(form).on("click", ".dropdown-item[data-unit]", changeDataSizeUnit);
     setupInstructionsWizard();
+    setupApiDataWizard();
 
     setupSubscriptionRatesTable($("#tier-rates"), $("#tier-rates-hidden"));
     recalc();

@@ -139,7 +139,8 @@
             </dd>
             <dt class="col-sm-3">User API Data</dt>
             <dd class="col-sm-9">
-              The total amount of data returned by SolarUser API requests per month<sup>‡</sup>.
+              The total amount of data returned by SolarUser API requests per month<sup>‡</sup>. The
+              wrench button opens a wizard that estimates this from how your apps use the API.
             </dd>
             <dt class="col-sm-3">Show SolarFlux</dt>
             <dd class="col-sm-9">
@@ -316,6 +317,28 @@
                     step="any"
                     data-unit="MB"
                   />
+                  <button
+                    class="btn btn-outline-secondary input-group-end"
+                    type="button"
+                    data-bs-toggle="modal"
+                    data-bs-target="#api-data-wizard"
+                    title="User API Data wizard"
+                    aria-label="User API Data wizard"
+                  >
+                    <svg
+                      xmlns="http://www.w3.org/2000/svg"
+                      width="16"
+                      height="16"
+                      fill="currentColor"
+                      class="bi bi-wrench"
+                      viewBox="0 0 16 16"
+                      aria-hidden="true"
+                    >
+                      <path
+                        d="M.102 2.223A3.004 3.004 0 0 0 3.78 5.897l6.341 6.252A3.003 3.003 0 0 0 13 16a3 3 0 1 0-.851-5.878L5.897 3.781A3.004 3.004 0 0 0 2.223.1l2.141 2.142L4 4l-1.757.364zm13.37 9.019.528.026.287.445.445.287.026.529L15 13l-.242.471-.026.529-.445.287-.287.445-.529.026L13 15l-.471-.242-.529-.026-.287-.445-.445-.287-.026-.529L11 13l.242-.471.026-.529.445-.287.287-.445.529-.026L13 11z"
+                      />
+                    </svg>
+                  </button>
                 </div>
               </div>
               <div class="mb-3 form-check form-switch">
@@ -637,7 +660,7 @@
                 The number of controls you would update on each of those nodes.
               </div>
             </div>
-            <div class="mb-3">
+            <div>
               <label for="instrWizUpdateCount" class="form-label">Updates / control</label>
               <div class="input-group">
                 <input
@@ -657,7 +680,9 @@
                 How often you would update each control.
               </div>
             </div>
-            <div>
+          </div>
+          <div class="modal-footer">
+            <div class="w-100">
               <label for="instrWizResult" class="form-label"
                 >Instructions issued / node / month</label
               >
@@ -670,8 +695,267 @@
               />
               <div class="form-text" id="instrWizTotal"></div>
             </div>
+            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary">Apply</button>
+          </div>
+        </form>
+      </div>
+    </div>
+    <div
+      class="modal fade"
+      id="api-data-wizard"
+      tabindex="-1"
+      aria-labelledby="api-data-wizard-title"
+      aria-hidden="true"
+    >
+      <div class="modal-dialog modal-dialog-scrollable">
+        <form class="modal-content" id="api-data-wizard-form" novalidate>
+          <div class="modal-header">
+            <h1 class="modal-title fs-5" id="api-data-wizard-title">User API Data wizard</h1>
+            <button
+              type="button"
+              class="btn-close"
+              data-bs-dismiss="modal"
+              aria-label="Close"
+            ></button>
+          </div>
+          <div class="modal-body">
+            <p>
+              Apps that manage your account, such as dashboards and integrations, call the SolarUser
+              API, and the data it returns counts as User API Data. Datum queries are counted as
+              queried datum instead. Estimate how your apps use the API, and the wizard works out
+              the User API Data per month.
+            </p>
+            <ul class="nav nav-pills mb-3" id="api-wiz-tabs" role="tablist">
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link active"
+                  id="api-wiz-apps-tab"
+                  type="button"
+                  role="tab"
+                  data-bs-toggle="pill"
+                  data-bs-target="#api-wiz-apps"
+                  aria-controls="api-wiz-apps"
+                  aria-selected="true"
+                >
+                  Apps
+                </button>
+              </li>
+              <li class="nav-item" role="presentation">
+                <button
+                  class="nav-link"
+                  id="api-wiz-events-tab"
+                  type="button"
+                  role="tab"
+                  data-bs-toggle="pill"
+                  data-bs-target="#api-wiz-events"
+                  aria-controls="api-wiz-events"
+                  aria-selected="false"
+                >
+                  Events
+                </button>
+              </li>
+            </ul>
+            <div class="tab-content">
+              <div
+                class="tab-pane fade show active"
+                id="api-wiz-apps"
+                role="tabpanel"
+                aria-labelledby="api-wiz-apps-tab"
+                tabindex="0"
+              >
+                <div class="mb-3">
+                  <label for="apiWizAppCount" class="form-label">Apps</label>
+                  <input
+                    type="number"
+                    class="form-control"
+                    id="apiWizAppCount"
+                    value="1"
+                    min="0"
+                    step="1"
+                    required
+                    aria-describedby="apiWizAppCountHelp"
+                  />
+                  <div class="invalid-feedback">Enter a whole number.</div>
+                  <div class="form-text" id="apiWizAppCountHelp">
+                    The number of apps that call the SolarUser API.
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <label for="apiWizRequestCount" class="form-label">Requests / app</label>
+                  <div class="input-group">
+                    <input
+                      type="number"
+                      class="form-control"
+                      id="apiWizRequestCount"
+                      value="10"
+                      min="0"
+                      step="any"
+                      required
+                      data-unit="Hour"
+                      aria-describedby="apiWizRequestCountHelp"
+                    />
+                    <span class="input-group-text">per</span>
+                  </div>
+                  <div class="form-text" id="apiWizRequestCountHelp">
+                    How often each app calls the API, for example to list nodes or to check the
+                    status of an instruction.
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <label for="apiWizNodeCount" class="form-label">Nodes / request</label>
+                  <input
+                    type="number"
+                    class="form-control"
+                    id="apiWizNodeCount"
+                    min="0"
+                    step="1"
+                    required
+                    aria-describedby="apiWizNodeCountHelp"
+                  />
+                  <div class="invalid-feedback">
+                    Enter a whole number from 0 to <span class="api-wiz-node-max"></span>.
+                  </div>
+                  <div class="form-text" id="apiWizNodeCountHelp">
+                    The nodes in a typical response, such as a list of all your nodes, up to the
+                    <span class="api-wiz-node-max-text"></span> in the cost explorer form.
+                  </div>
+                </div>
+                <div class="mb-3">
+                  <label for="apiWizSourceCount" class="form-label">Sources / request</label>
+                  <input
+                    type="number"
+                    class="form-control"
+                    id="apiWizSourceCount"
+                    value="0"
+                    min="0"
+                    step="1"
+                    required
+                    aria-describedby="apiWizSourceCountHelp"
+                  />
+                  <div class="invalid-feedback">
+                    Enter a whole number from 0 to <span class="api-wiz-source-max"></span>.
+                  </div>
+                  <div class="form-text" id="apiWizSourceCountHelp">
+                    The sources in a typical response, such as source metadata, up to the
+                    <span class="api-wiz-source-max-text"></span> in the cost explorer form. Most
+                    requests return none.
+                  </div>
+                </div>
+                <div>
+                  <label for="apiWizRequestSize" class="form-label">Data / request</label>
+                  <input
+                    type="text"
+                    class="form-control bg-body-secondary"
+                    id="apiWizRequestSize"
+                    readonly
+                    aria-describedby="apiWizRequestSizeHelp"
+                  />
+                  <div class="form-text" id="apiWizRequestSizeHelp">
+                    Estimated as <span class="api-wiz-size-request"></span> per response, plus
+                    <span class="api-wiz-size-node"></span> per node and
+                    <span class="api-wiz-size-source"></span> per source.
+                  </div>
+                </div>
+              </div>
+              <div
+                class="tab-pane fade"
+                id="api-wiz-events"
+                role="tabpanel"
+                aria-labelledby="api-wiz-events-tab"
+                tabindex="0"
+              >
+                <div class="mb-3 form-check form-switch">
+                  <input
+                    class="form-check-input"
+                    type="checkbox"
+                    id="apiWizEvents"
+                    aria-describedby="apiWizEventsHelp"
+                  />
+                  <label class="form-check-label" for="apiWizEvents">Apps monitor events</label>
+                  <div class="form-text" id="apiWizEventsHelp">
+                    Apps can check your account's events, such as OCPP charger status changes or
+                    Cloud Integrations errors. An app that checks often and looks far back reads the
+                    same events many times.
+                  </div>
+                </div>
+                <fieldset id="apiWizEventFields" disabled>
+                  <div class="mb-3">
+                    <label for="apiWizEventCount" class="form-label">Events / day</label>
+                    <input
+                      type="number"
+                      class="form-control"
+                      id="apiWizEventCount"
+                      min="0"
+                      step="any"
+                      required
+                      aria-describedby="apiWizEventCountHelp"
+                    />
+                    <div class="invalid-feedback">Enter a number.</div>
+                    <div class="form-text" id="apiWizEventCountHelp">
+                      The events the apps watch each day. The suggested
+                      <span class="api-wiz-event-default"></span> allows
+                      <span class="api-wiz-event-base"></span> a day, plus
+                      <span class="api-wiz-event-ocpp"></span> for each OCPP charger in the cost
+                      explorer form.
+                    </div>
+                  </div>
+                  <div class="mb-3">
+                    <label for="apiWizCheckCount" class="form-label">Checks / app</label>
+                    <div class="input-group">
+                      <input
+                        type="number"
+                        class="form-control"
+                        id="apiWizCheckCount"
+                        value="12"
+                        min="0"
+                        step="any"
+                        required
+                        data-unit="Hour"
+                        aria-describedby="apiWizCheckCountHelp"
+                      />
+                      <span class="input-group-text">per</span>
+                    </div>
+                    <div class="form-text" id="apiWizCheckCountHelp">
+                      How often each app checks for new events.
+                    </div>
+                  </div>
+                  <div>
+                    <label for="apiWizLookback" class="form-label">Look-back / check</label>
+                    <div class="input-group">
+                      <input
+                        type="number"
+                        class="form-control"
+                        id="apiWizLookback"
+                        value="1"
+                        min="0"
+                        step="any"
+                        required
+                        data-unit="Hour"
+                        aria-describedby="apiWizLookbackHelp"
+                      />
+                    </div>
+                    <div class="form-text" id="apiWizLookbackHelp">
+                      How far back each check looks. Every check reads all the events in its
+                      look-back, so looking back only to the previous check reads each event once.
+                    </div>
+                  </div>
+                </fieldset>
+              </div>
+            </div>
           </div>
           <div class="modal-footer">
+            <div class="w-100">
+              <label for="apiWizResult" class="form-label">User API Data / month</label>
+              <input
+                type="text"
+                class="form-control bg-body-secondary"
+                id="apiWizResult"
+                readonly
+                aria-describedby="apiWizTotal"
+              />
+              <div class="form-text" id="apiWizTotal"></div>
+            </div>
             <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
             <button type="submit" class="btn btn-primary">Apply</button>
           </div>
