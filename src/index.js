@@ -12,7 +12,7 @@ if (!window.isLoaded) {
     function () {
       startApp();
     },
-    false
+    false,
   );
 } else {
   startApp();
