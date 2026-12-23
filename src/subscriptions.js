@@ -219,6 +219,58 @@ var samplerApp = function (options) {
    */
   var fluxOutWizPublished;
 
+  /**
+   * Estimated Cloud Integrations data sizes, in bytes, from the responses SolarNetwork received
+   * over a month in late 2026.
+   *
+   * Device systems return only the data that is new since the last poll, so `deviceDatum` is the
+   * data for each datum each time it is fetched. SMA returns whole days, so `smaDatum` is the
+   * data for each datum each time a poll fetches the day so far. Weather and irradiance systems
+   * return the latest data on every poll, so `weatherPoll` is the data for each poll, and
+   * `forecastPoll` the data for each poll of an OpenWeatherMap forecast.
+   *
+   * @type Object
+   */
+  const c2cDataSizes = Object.freeze({
+    deviceDatum: 300,
+    smaDatum: 600,
+    weatherPoll: 1000,
+    forecastPoll: 16500,
+  });
+
+  /**
+   * The average days of data each Cloud Integrations rake task run fetches, as measured on
+   * SolarNetwork: a run fetches one day, then keeps going a day at a time while the system has
+   * changed its data.
+   *
+   * @type Object
+   */
+  const c2cRakeDaysPerRun = Object.freeze({ device: 1.5, sma: 5 });
+
+  /**
+   * The Cloud Integrations Data wizard form.
+   *
+   * @type HTMLFormElement
+   */
+  var c2cWizForm;
+
+  /**
+   * The Cloud Integrations Data wizard field values when it was shown, to restore if closed
+   * without applying.
+   *
+   * @type Object
+   */
+  var c2cWizSavedValues;
+
+  /**
+   * The Cloud Integrations datum stored, from the Cloud Integrations Data wizard when it was last
+   * applied, with `datumPerHour` and `propertiesPerHour` properties; or `undefined` if the Cloud
+   * Integrations Data has not been set by the wizard, or has been entered directly since.
+   *
+   * @type Object
+   */
+  var c2cWizApplied;
+
   const numFormat = new Intl.NumberFormat("en-NZ");
   const decimalFormat = new Intl.NumberFormat("en-NZ", { maximumFractionDigits: 2 });
   const costFormat = new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" });
@@ -325,13 +377,17 @@ var samplerApp = function (options) {
     const oauthCredsPerMonthCount = configurationNumber("oauthCredentialCount");
     const c2cDataPerMonthCount = configurationBytes("c2cData");
 
+    // Cloud Integrations datum are stored like node datum, when the wizard has estimated them
+    const c2cStored =
+      includeC2C && c2cWizApplied ? c2cWizApplied : { datumPerHour: 0, propertiesPerHour: 0 };
+    const nodeDatumPerHourCount = nodeCount * sourcesPerNodeCount * datumPerSourcePerHourCount;
     const datumPerHourCount = configurationNumber(
       "datumPerHourCount",
-      nodeCount * sourcesPerNodeCount * datumPerSourcePerHourCount,
+      nodeDatumPerHourCount + c2cStored.datumPerHour,
     );
     const propertiesPerHourCount = configurationNumber(
       "propertiesPerHourCount",
-      datumPerHourCount * propertiesPerDatumCount,
+      nodeDatumPerHourCount * propertiesPerDatumCount + c2cStored.propertiesPerHour,
     );
 
     const hoursPerMonth = (24 * 365) / 12;
@@ -946,7 +1002,8 @@ var samplerApp = function (options) {
   /**
    * Validate a wizard form's number fields, marking the invalid ones.
    *
-   * Disabled fields, such as those in a disabled fieldset, are not validated.
+   * Disabled fields, such as those in a disabled fieldset, and fields hidden with their category
+   * are not validated.
    *
    * @param {HTMLFormElement} wizForm the wizard form
    * @returns {boolean} `true` if all the enabled number fields are valid
@@ -957,11 +1014,24 @@ var samplerApp = function (options) {
       .find("input[type=number]")
       .each(function () {
         const field = $(this);
-        const fieldValid = field.is(":disabled") || (this.value !== "" && this.validity.valid);
+        const fieldValid =
+          field.is(":disabled") ||
+          field.closest(".hidden").length > 0 ||
+          (this.value !== "" && this.validity.valid);
         field.toggleClass("is-invalid", !fieldValid);
         valid = valid && fieldValid;
       });
     return valid;
+  }
+
+  /**
+   * Get a wizard number field's value, or its default value if it is blank or invalid.
+   *
+   * @param {HTMLInputElement} field the field
+   * @returns {Number} the field value
+   */
+  function fieldNumberOrDefault(field) {
+    return Number(field.value !== "" && field.validity.valid ? field.value : field.defaultValue);
   }
 
   /**
@@ -1456,10 +1526,12 @@ var samplerApp = function (options) {
    *
    * The datum nodes publish come from the configured SolarFlux Data In, counted at the size of
    * the SolarFlux Data In wizard's datum. When OCPP is shown, the datum SolarNetwork publishes for
-   * the configured OCPP chargers are added.
+   * the configured OCPP chargers are added, and when Cloud Integrations is shown, the datum it
+   * publishes for the SolarFlux Data Out wizard's published streams.
    *
    * @returns {Object} the datum, with `nodeCount`, `nodeBytes`, `nodeDatumSize`, `chargerCount`,
-   *                   `ocppCount`, `ocppBytes`, `count`, and `bytes` properties
+   *                   `ocppCount`, `ocppBytes`, the `withC2cDatumPublished()` properties,
+   *                   `count`, and `bytes` properties
    */
   function fluxDatumPublished() {
     followFluxInWizard();
@@ -1474,16 +1546,47 @@ var samplerApp = function (options) {
     const chargerCount = includeOcpp ? Math.max(0, configurationNumber("ocppChargerCount")) : 0;
     const ocppCount = chargerCount * fluxOcppChargerDatum.perHour * periodsPerMonth.get("Hour");
     const ocppBytes = ocppCount * fluxDatumSize(fluxOcppChargerDatum.properties);
-    return {
+    return withC2cDatumPublished({
       nodeCount,
       nodeBytes,
       nodeDatumSize,
       chargerCount,
       ocppCount,
       ocppBytes,
-      count: nodeCount + ocppCount,
-      bytes: nodeBytes + ocppBytes,
-    };
+    });
+  }
+
+  /**
+   * Add the datum Cloud Integrations publishes to SolarFlux to the datum published.
+   *
+   * When Cloud Integrations is shown, the SolarFlux Data Out wizard's published streams are each
+   * counted at the Cloud Integrations Data wizard's datum / stream / hour and properties / datum.
+   *
+   * @param {Object} published the datum published, from `fluxDatumPublished()`, whose node and
+   *                           OCPP properties are kept
+   * @returns {Object} a copy of `published` with `c2cStreamCount`, `c2cDatumPerHour`,
+   *                   `c2cProperties`, `c2cCount`, and `c2cBytes` properties, and `count` and
+   *                   `bytes` totals that include them
+   */
+  function withC2cDatumPublished(published) {
+    const streamField = fluxOutWizForm.fluxOutWizC2cStreamCount;
+    const c2cStreamCount =
+      includeC2C && streamField.value !== "" && streamField.validity.valid
+        ? Number(streamField.value)
+        : 0;
+    const c2cDatumPerHour = fieldNumberOrDefault(c2cWizForm.c2cWizDatumCount);
+    const c2cProperties = fieldNumberOrDefault(c2cWizForm.c2cWizPropCount);
+    const c2cCount = c2cStreamCount * c2cDatumPerHour * periodsPerMonth.get("Hour");
+    const c2cBytes = c2cCount * fluxDatumSize(c2cProperties);
+    return Object.assign({}, published, {
+      c2cStreamCount,
+      c2cDatumPerHour,
+      c2cProperties,
+      c2cCount,
+      c2cBytes,
+      count: published.nodeCount + published.ocppCount + c2cCount,
+      bytes: published.nodeBytes + published.ocppBytes + c2cBytes,
+    });
   }
 
   /**
@@ -1541,6 +1644,7 @@ var samplerApp = function (options) {
     const f = fluxOutWizForm;
     f.fluxOutWizDatum.checked = values.datum;
     document.getElementById("fluxOutWizDatumFields").disabled = !values.datum;
+    f.fluxOutWizC2cStreamCount.value = values.c2cStreams;
     f.fluxOutWizDatumAppCount.value = values.datumApps;
     f.fluxOutWizDatumShare.value = values.datumShare;
     f.fluxOutWizEvents.checked = values.events;
@@ -1560,6 +1664,7 @@ var samplerApp = function (options) {
     const f = fluxOutWizForm;
     return {
       datum: f.fluxOutWizDatum.checked,
+      c2cStreams: f.fluxOutWizC2cStreamCount.value,
       datumApps: f.fluxOutWizDatumAppCount.value,
       datumShare: f.fluxOutWizDatumShare.value,
       events: f.fluxOutWizEvents.checked,
@@ -1573,15 +1678,32 @@ var samplerApp = function (options) {
    * Prepare the SolarFlux Data Out wizard to be shown, following the configuration form.
    *
    * The wizard opens on its Datum tab. The datum published follow the configured SolarFlux Data
-   * In and OCPP chargers. The events / day keep following the suggested count until changed.
+   * In and OCPP chargers, and the Cloud Integrations Data wizard's datum / stream / hour. The
+   * events / day keep following the suggested count until changed.
    */
   function showFluxOutWizard() {
     const f = fluxOutWizForm;
     const wiz = $(f);
     Tab.getOrCreateInstance(document.getElementById("flux-out-wiz-datum-tab")).show();
 
-    const published = fluxDatumPublished();
-    fluxOutWizPublished = published;
+    fluxOutWizPublished = fluxDatumPublished();
+
+    const eventCount = followSuggestedEventsPerDay(f.fluxOutWizEventCount);
+    wiz.find(".flux-out-wiz-event-default").text(numFormat.format(eventCount));
+
+    fluxOutWizSavedValues = fluxOutWizardValues();
+    updateFluxOutWizard();
+  }
+
+  /**
+   * Show the datum published in the SolarFlux Data Out wizard, with where they come from.
+   *
+   * @param {Object} published the datum published, from `fluxDatumPublished()`
+   */
+  function updateFluxOutWizardPublished(published) {
+    const f = fluxOutWizForm;
+    $(f).find(".flux-out-wiz-c2c-datum").text(decimalFormat.format(published.c2cDatumPerHour));
+    $(f).find(".flux-out-wiz-c2c-props").text(decimalFormat.format(published.c2cProperties));
     f.fluxOutWizDatumAvailable.value =
       `${countText(Math.round(published.count), "datum", "datum")} / month` +
       (published.bytes > 0 ? ` (${dataSizeText(published.bytes)})` : "");
@@ -1600,6 +1722,18 @@ var samplerApp = function (options) {
           `form, at about ${decimalFormat.format(fluxOcppChargerDatum.perHour)} datum / charger / hour`,
       );
     }
+    if (published.c2cStreamCount > 0) {
+      const streams = countText(
+        published.c2cStreamCount,
+        "Cloud Integrations stream",
+        "Cloud Integrations streams",
+      );
+      parts.push(
+        `${countText(Math.round(published.c2cCount), "datum", "datum")} ` +
+          `(${dataSizeText(published.c2cBytes)}) for the ${streams} published, at ` +
+          `${decimalFormat.format(published.c2cDatumPerHour)} datum / stream / hour`,
+      );
+    }
     var help = parts.length > 0 ? `${parts.join(", plus ")}.` : "";
     if (published.nodeBytes <= 0) {
       help +=
@@ -1607,12 +1741,6 @@ var samplerApp = function (options) {
         `explorer form, so set it first, for example with its wizard.`;
     }
     $("#fluxOutWizDatumAvailableHelp").text(help);
-
-    const eventCount = followSuggestedEventsPerDay(f.fluxOutWizEventCount);
-    wiz.find(".flux-out-wiz-event-default").text(numFormat.format(eventCount));
-
-    fluxOutWizSavedValues = fluxOutWizardValues();
-    updateFluxOutWizard();
   }
 
   /**
@@ -1629,7 +1757,7 @@ var samplerApp = function (options) {
       return undefined;
     }
     const f = fluxOutWizForm;
-    const published = fluxOutWizPublished || fluxDatumPublished();
+    const published = withC2cDatumPublished(fluxOutWizPublished || fluxDatumPublished());
     const parts = [];
     if (f.fluxOutWizDatum.checked) {
       const share = Number(f.fluxOutWizDatumShare.value) / 100;
@@ -1658,6 +1786,8 @@ var samplerApp = function (options) {
    * Update the SolarFlux Data Out wizard result fields.
    */
   function updateFluxOutWizard() {
+    fluxOutWizPublished = withC2cDatumPublished(fluxOutWizPublished || fluxDatumPublished());
+    updateFluxOutWizardPublished(fluxOutWizPublished);
     const result = fluxOutWizardResult();
     const f = fluxOutWizForm;
     $(f).find("button[type=submit]").prop("disabled", !result);
@@ -1705,6 +1835,255 @@ var samplerApp = function (options) {
     }
     recalc();
     return true;
+  }
+
+  /**
+   * Set up the Cloud Integrations Data wizard modal.
+   */
+  function setupC2cWizard() {
+    c2cWizForm = document.getElementById("c2c-wizard-form");
+    const modal = document.getElementById("c2c-wizard");
+    const wiz = $(c2cWizForm);
+    wiz.find(".c2c-wiz-size-device").text(dataSizeText(c2cDataSizes.deviceDatum));
+    wiz.find(".c2c-wiz-size-sma").text(dataSizeText(c2cDataSizes.smaDatum));
+    wiz.find(".c2c-wiz-size-weather").text(dataSizeText(c2cDataSizes.weatherPoll));
+    wiz.find(".c2c-wiz-size-forecast").text(dataSizeText(c2cDataSizes.forecastPoll));
+    wiz
+      .find(".c2c-wiz-forecast-streams")
+      .text(numFormat.format(Math.round(c2cDataSizes.forecastPoll / c2cDataSizes.weatherPoll)));
+    wiz.find(".c2c-wiz-rake-device").text(decimalFormat.format(c2cRakeDaysPerRun.device));
+    wiz.find(".c2c-wiz-rake-sma").text(decimalFormat.format(c2cRakeDaysPerRun.sma));
+    wiz.on("input", "input[type=number]", updateC2cWizard);
+    wiz.on("submit", function (event) {
+      event.preventDefault();
+      if (applyC2cWizard()) {
+        c2cWizSavedValues = undefined;
+        Modal.getOrCreateInstance(modal).hide();
+      }
+    });
+    modal.addEventListener("show.bs.modal", showC2cWizard);
+    modal.addEventListener("shown.bs.modal", function () {
+      c2cWizForm.c2cWizStreamCount.select();
+    });
+    modal.addEventListener("hidden.bs.modal", function () {
+      // discard changes when closed without applying them
+      if (c2cWizSavedValues) {
+        restoreC2cWizard(c2cWizSavedValues);
+        c2cWizSavedValues = undefined;
+      }
+    });
+  }
+
+  /**
+   * Restore the Cloud Integrations Data wizard fields.
+   *
+   * @param {Object} values the field values, from `c2cWizardValues()`
+   */
+  function restoreC2cWizard(values) {
+    const f = c2cWizForm;
+    f.c2cWizStreamCount.value = values.streams;
+    f.c2cWizSmaStreamCount.value = values.smaStreams;
+    f.c2cWizDatumCount.value = values.datum;
+    f.c2cWizPropCount.value = values.props;
+    f.c2cWizRakeCount.value = values.rakes;
+    f.c2cWizWeatherCount.value = values.weatherStreams;
+    f.c2cWizPollMinutes.value = values.pollMinutes;
+    updateC2cWizard();
+  }
+
+  /**
+   * Get the Cloud Integrations Data wizard field values.
+   *
+   * @returns {Object} the field values
+   */
+  function c2cWizardValues() {
+    const f = c2cWizForm;
+    return {
+      streams: f.c2cWizStreamCount.value,
+      smaStreams: f.c2cWizSmaStreamCount.value,
+      datum: f.c2cWizDatumCount.value,
+      props: f.c2cWizPropCount.value,
+      rakes: f.c2cWizRakeCount.value,
+      weatherStreams: f.c2cWizWeatherCount.value,
+      pollMinutes: f.c2cWizPollMinutes.value,
+    };
+  }
+
+  /**
+   * Prepare the Cloud Integrations Data wizard to be shown.
+   */
+  function showC2cWizard() {
+    c2cWizSavedValues = c2cWizardValues();
+    updateC2cWizard();
+  }
+
+  /**
+   * Calculate the Cloud Integrations Data wizard result.
+   *
+   * Polling fetches each device datum once, as device systems return only new data, but SMA
+   * returns whole days, so each poll fetches the day so far: on average, each SMA datum is
+   * fetched by half the polls in a day, and at least once. Each rake task fetches its days of
+   * data once a day. Weather and irradiance systems return the latest data on every poll.
+   *
+   * Every stream stores its datum / stream / hour, each with the properties / datum.
+   *
+   * @returns {Object|undefined} the result, with `parts` (each with `noun`, `count`, `fetches`
+   *                             (for datum only), and `bytes` properties), `datumPerHour` and
+   *                             `propertiesPerHour` (stored), and `total` properties, or
+   *                             `undefined` if a wizard field is invalid
+   */
+  function c2cWizardResult() {
+    if (!validateWizardFields(c2cWizForm)) {
+      return undefined;
+    }
+    const f = c2cWizForm;
+    const datumPerStreamPerHour = Number(f.c2cWizDatumCount.value);
+    const datumPerStream = datumPerStreamPerHour * periodsPerMonth.get("Hour");
+    const rakeCount = Number(f.c2cWizRakeCount.value);
+    const pollsPerDay = (24 * 60) / Number(f.c2cWizPollMinutes.value);
+    const parts = [];
+
+    const streamCount = Number(f.c2cWizStreamCount.value);
+    if (streamCount > 0) {
+      const count = streamCount * datumPerStream;
+      const fetches = 1 + rakeCount * c2cRakeDaysPerRun.device;
+      parts.push({
+        noun: ["datum", "datum"],
+        count,
+        fetches,
+        bytes: count * fetches * c2cDataSizes.deviceDatum,
+      });
+    }
+
+    const smaStreamCount = Number(f.c2cWizSmaStreamCount.value);
+    if (smaStreamCount > 0) {
+      const count = smaStreamCount * datumPerStream;
+      const fetches = Math.max(1, pollsPerDay / 2) + rakeCount * c2cRakeDaysPerRun.sma;
+      parts.push({
+        noun: ["SMA datum", "SMA datum"],
+        count,
+        fetches,
+        bytes: count * fetches * c2cDataSizes.smaDatum,
+      });
+    }
+
+    const weatherCount = Number(f.c2cWizWeatherCount.value);
+    if (weatherCount > 0) {
+      const count = weatherCount * pollsPerDay * periodsPerMonth.get("Day");
+      parts.push({
+        noun: ["weather or irradiance poll", "weather and irradiance polls"],
+        count,
+        bytes: count * c2cDataSizes.weatherPoll,
+      });
+    }
+
+    const datumPerHour = (streamCount + smaStreamCount + weatherCount) * datumPerStreamPerHour;
+    const propertiesPerHour = datumPerHour * Number(f.c2cWizPropCount.value);
+    const total = parts.reduce((sum, part) => sum + part.bytes, 0);
+    return { parts, datumPerHour, propertiesPerHour, total };
+  }
+
+  /**
+   * Describe the Cloud Integrations datum stored per month.
+   *
+   * @param {Object} stored the datum stored, with `datumPerHour` and `propertiesPerHour`
+   *                        properties
+   * @returns {String} the description
+   */
+  function c2cDatumStoredText(stored) {
+    const hours = periodsPerMonth.get("Hour");
+    const datum = countText(Math.round(stored.datumPerHour * hours), "datum", "datum");
+    const props = countText(Math.round(stored.propertiesPerHour * hours), "property", "properties");
+    return `${datum} / month (${props})`;
+  }
+
+  /**
+   * Update the Cloud Integrations Data wizard result fields.
+   */
+  function updateC2cWizard() {
+    const result = c2cWizardResult();
+    const f = c2cWizForm;
+    $(f).find("button[type=submit]").prop("disabled", !result);
+    const totalText = $("#c2cWizTotal");
+    if (!result) {
+      f.c2cWizDatumStored.value = "";
+      f.c2cWizResult.value = "";
+      totalText.text("");
+      return;
+    }
+    f.c2cWizDatumStored.value = c2cDatumStoredText(result);
+    f.c2cWizResult.value = dataSizeText(result.total);
+    if (result.parts.length < 1) {
+      totalText.text("No datum streams are collected.");
+      return;
+    }
+    // the sizes only break the total down, so they are left out when there is only one part
+    const parts = result.parts.map((part) => {
+      var text = `${countText(Math.round(part.count), ...part.noun)} / month`;
+      if (part.fetches !== undefined) {
+        const fetches = part.fetches === 1 ? "once" : `${decimalFormat.format(part.fetches)} times`;
+        text += `, each fetched ${fetches}`;
+      }
+      if (result.parts.length > 1) {
+        text += ` (${dataSizeText(part.bytes)})`;
+      }
+      return text;
+    });
+    totalText.text(`That is ${parts.join(", plus ")}.`);
+  }
+
+  /**
+   * Apply the Cloud Integrations Data wizard result to the configuration form, in the largest data
+   * size unit that keeps its value at least 1.
+   *
+   * The datum stored are kept too, to add to the Properties Posted and Datum Days Stored, until the
+   * Cloud Integrations Data is entered directly.
+   *
+   * @returns {boolean} `true` if the result was applied, `false` if a wizard field is invalid
+   */
+  function applyC2cWizard() {
+    const result = c2cWizardResult();
+    if (!result) {
+      return false;
+    }
+    setDataSizeField(form.c2cData, result.total);
+    c2cWizApplied = Object.freeze({
+      datumPerHour: result.datumPerHour,
+      propertiesPerHour: result.propertiesPerHour,
+    });
+    updateC2cDataWizardNote();
+    recalc();
+    return true;
+  }
+
+  /**
+   * Forget the Cloud Integrations Data wizard's datum stored, because the Cloud Integrations Data
+   * has been entered directly.
+   */
+  function clearC2cWizardApplied() {
+    if (!c2cWizApplied) {
+      return;
+    }
+    c2cWizApplied = undefined;
+    updateC2cDataWizardNote();
+  }
+
+  /**
+   * Show, under the Cloud Integrations Data field, the datum stored that the Cloud Integrations
+   * Data wizard adds to the Properties Posted and Datum Days Stored, if any.
+   */
+  function updateC2cDataWizardNote() {
+    const note = $("#c2cDataWizardNote");
+    if (!c2cWizApplied || c2cWizApplied.datumPerHour <= 0) {
+      note.addClass("hidden").text("");
+      return;
+    }
+    note
+      .text(
+        `From the wizard, which also adds its ${c2cDatumStoredText(c2cWizApplied)} to the ` +
+          `Properties Posted and Datum Days Stored.`,
+      )
+      .removeClass("hidden");
   }
 
   function toggleTierRateGroup(key, show) {
@@ -1769,9 +2148,12 @@ var samplerApp = function (options) {
 
     setupDataSizeFields();
     $(form).on("click", ".dropdown-item[data-unit]", changeDataSizeUnit);
+    // a Cloud Integrations Data entered directly says nothing of the datum stored
+    form.c2cData.addEventListener("input", clearC2cWizardApplied);
     setupInstructionsWizard();
     setupApiDataWizard();
     setupFluxInWizard();
+    setupC2cWizard();
     setupFluxOutWizard();
 
     setupSubscriptionRatesTable($("#tier-rates"), $("#tier-rates-hidden"));
