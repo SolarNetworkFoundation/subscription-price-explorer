@@ -259,7 +259,8 @@
               <dt class="col-sm-3">OSCP Capacity</dt>
               <dd class="col-sm-9">
                 The total power capacity, in watts, of <i>enabled</i> OSCP Flexibility Asset
-                entities configured in your account.
+                entities configured in your account. The unit menu lets you enter it in W, kW, MW,
+                or GW.
               </dd>
               <dt class="col-sm-3">Show DNP3</dt>
               <dd class="col-sm-9">
@@ -556,14 +557,18 @@
                   />
                 </div>
                 <div class="mb-3 oscp hidden">
-                  <label for="oscpCapacity" class="form-label">OSCP Capacity (W)</label>
-                  <input
-                    type="number"
-                    class="form-control form-control-sm"
-                    id="oscpCapacity"
-                    value="0"
-                    min="0"
-                  />
+                  <label for="oscpCapacity" class="form-label">OSCP Capacity</label>
+                  <div class="input-group input-group-sm">
+                    <input
+                      type="number"
+                      class="form-control power"
+                      id="oscpCapacity"
+                      value="0"
+                      min="0"
+                      step="any"
+                      data-unit="W"
+                    />
+                  </div>
                 </div>
               </div>
               <div class="col">

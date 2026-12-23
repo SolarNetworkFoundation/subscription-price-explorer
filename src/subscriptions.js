@@ -94,6 +94,18 @@ var samplerApp = function (options) {
   ]);
 
   /**
+   * A Map of power unit -> SI (power of ten) watt multiplier exponent.
+   *
+   * @type Map
+   */
+  const powerUnitExponents = new Map([
+    ["W", 0],
+    ["kW", 3],
+    ["MW", 6],
+    ["GW", 9],
+  ]);
+
+  /**
    * A Map of time period unit -> number of periods per month.
    *
    * @type Map
@@ -318,6 +330,28 @@ var samplerApp = function (options) {
   }
 
   /**
+   * Get a configuration form power field, in watts.
+   *
+   * @param {String} key the form element key
+   * @returns {Number} the field value, converted from its selected unit to whole watts
+   */
+  function configurationWatts(key) {
+    const exp = powerUnitExponents.get(form[key].dataset.unit) || 0;
+    return Math.round(shiftDecimal(configurationNumber(key), exp));
+  }
+
+  /**
+   * Get the units of a configuration form field with a unit menu.
+   *
+   * @param {HTMLInputElement} field the field: an `input.power` power field, or an
+   *                                 `input.data-size` data size field
+   * @returns {Map} the field's units, from `powerUnitExponents` or `dataSizeUnitExponents`
+   */
+  function fieldUnitExponents(field) {
+    return field.classList.contains("power") ? powerUnitExponents : dataSizeUnitExponents;
+  }
+
+  /**
    * Replace element contents with `data-tprop` attributes matching keys in a Map.
    *
    * @param {JQuery} el the element to replace template values on
@@ -372,7 +406,7 @@ var samplerApp = function (options) {
     const fluxOutPerMonthCount = configurationBytes("fluxDataOut");
     const ocppChargersPerMonthCount = configurationNumber("ocppChargerCount");
     const oscpCapacityGroupsPerMonthCount = configurationNumber("oscpCapacityGroupCount");
-    const oscpCapacityPerMonthCount = configurationNumber("oscpCapacity");
+    const oscpCapacityPerMonthCount = configurationWatts("oscpCapacity");
     const dnp3DataPointsPerMonthCount = configurationNumber("dnp3DataPointCount");
     const oauthCredsPerMonthCount = configurationNumber("oauthCredentialCount");
     const c2cDataPerMonthCount = configurationBytes("c2cData");
@@ -762,42 +796,42 @@ var samplerApp = function (options) {
   }
 
   /**
-   * Add a data size unit drop-down menu after each `input.data-size` form field.
+   * Add a unit drop-down menu after each `input.data-size` and `input.power` form field.
    *
-   * Each field's `data-unit` attribute holds its selected unit, from the
-   * `dataSizeUnitExponents` keys.
+   * Each field's `data-unit` attribute holds its selected unit, from the `fieldUnitExponents()`
+   * keys. Values in the base unit, bytes or watts, are whole numbers.
    */
-  function setupDataSizeFields() {
+  function setupUnitFields() {
     $(form)
-      .find("input.data-size")
+      .find("input.data-size, input.power")
       .each(function () {
-        addUnitMenu(this, dataSizeUnitExponents.keys());
-        this.step = this.dataset.unit === "B" ? "1" : "any";
+        const units = fieldUnitExponents(this);
+        addUnitMenu(this, units.keys());
+        this.step = units.get(this.dataset.unit) === 0 ? "1" : "any";
       });
   }
 
   /**
-   * Handle a data size unit menu selection, converting the field value to the selected unit.
+   * Handle a unit menu selection, converting the field value to the selected unit.
    */
-  function changeDataSizeUnit() {
-    const field = $(this).closest(".input-group").find("input.data-size").get(0);
+  function changeUnit() {
+    const field = $(this).closest(".input-group").find("input[data-unit]").get(0);
+    const units = fieldUnitExponents(field);
     const unit = this.dataset.unit;
     const prevUnit = field.dataset.unit;
     if (unit === prevUnit) {
       return;
     }
+    const baseUnit = units.get(unit) === 0;
     if (field.value !== "") {
-      let val = shiftDecimal(
-        Number(field.value),
-        dataSizeUnitExponents.get(prevUnit) - dataSizeUnitExponents.get(unit),
-      );
-      if (unit === "B") {
-        // bytes are whole numbers only
+      let val = shiftDecimal(Number(field.value), units.get(prevUnit) - units.get(unit));
+      if (baseUnit) {
+        // bytes and watts are whole numbers only
         val = Math.round(val);
       }
       field.value = val;
     }
-    field.step = unit === "B" ? "1" : "any";
+    field.step = baseUnit ? "1" : "any";
     selectUnit(field, unit);
     recalc();
   }
@@ -2146,8 +2180,8 @@ var samplerApp = function (options) {
     $("#toggle-inc-c2c").on("change", toggleShowC2C);
     $("#toggle-years-only").on("change", toggleShowAllMonths);
 
-    setupDataSizeFields();
-    $(form).on("click", ".dropdown-item[data-unit]", changeDataSizeUnit);
+    setupUnitFields();
+    $(form).on("click", ".dropdown-item[data-unit]", changeUnit);
     // a Cloud Integrations Data entered directly says nothing of the datum stored
     form.c2cData.addEventListener("input", clearC2cWizardApplied);
     setupInstructionsWizard();
