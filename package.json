@@ -19,7 +19,8 @@
   },
   "scripts": {
     "start": "webpack serve",
-    "build": "webpack"
+    "build": "webpack",
+    "format": "prettier --write src"
   },
   "dependencies": {
     "@popperjs/core": "^2.11.8",
